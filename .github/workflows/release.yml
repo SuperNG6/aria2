@@ -46,7 +46,9 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: |
           if [[ $TARGET == linux-* ]]; then
-            docker run --rm -v "$PWD:/src" -w /src -e TARGET debian:trixie bash .github/release.sh
+            # AI_ADDRCONFIG ignores loopback-only IPv6 during the proxy tests.
+            docker network create --ipv6 --subnet 172.28.0.0/24 --subnet fd12:3456:789a::/64 aria2-build
+            docker run --rm --network aria2-build -v "$PWD:/src" -w /src -e TARGET debian:trixie bash .github/release.sh
           else
             bash .github/release.sh
           fi
