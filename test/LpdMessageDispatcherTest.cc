@@ -49,12 +49,15 @@ void LpdMessageDispatcherTest::testSendMessage()
 #else  // !__MINGW32__
   recvsock->bind(LPD_MULTICAST_ADDR, LPD_MULTICAST_PORT, AF_INET);
 #endif // !__MINGW32__
-  recvsock->joinMulticastGroup(LPD_MULTICAST_ADDR, LPD_MULTICAST_PORT, "");
+  // 收发两端使用同一个回环接口，避免依赖宿主机的默认组播路由。
+  const char* loopback = "127.0.0.1";
+  recvsock->joinMulticastGroup(LPD_MULTICAST_ADDR, LPD_MULTICAST_PORT,
+                               loopback);
   recvsock->setNonBlockingMode();
 
   LpdMessageDispatcher d("cd41c7fdddfd034a15a04d7ff881216e01c4ceaf", 6000,
                          LPD_MULTICAST_ADDR, LPD_MULTICAST_PORT);
-  d.init("", 0, 1);
+  CPPUNIT_ASSERT(d.init(loopback, 0, 1));
 
   CPPUNIT_ASSERT(d.sendMessage());
 
