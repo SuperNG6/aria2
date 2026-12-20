@@ -1,0 +1,75 @@
+name: Release binaries
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*-superng6.*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ matrix.runner || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - linux-amd64
+          - linux-i386
+          - linux-arm64
+          - linux-armv7
+          - linux-riscv64
+          - windows-x86_64
+          - windows-i686
+          - android-arm64
+          - android-armv7
+          - android-x86_64
+          - android-x86
+        include:
+          - target: macos-arm64
+            runner: macos-15
+          - target: macos-x86_64
+            runner: macos-15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build and package
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          if [[ $TARGET == linux-* ]]; then
+            docker run --rm -v "$PWD:/src" -w /src -e TARGET debian:trixie bash .github/release.sh
+          else
+            bash .github/release.sh
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria2-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: aria2-*
+          merge-multiple: true
+          path: dist
+      - name: Publish complete release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum aria2-* > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "aria2 $GITHUB_REF_NAME" \
+            --notes "Tracker-only SOCKS5 for HTTP, HTTPS and UDP. Peer connections remain direct. See the included tracker.txt for settings. Android requires API 29 or newer. macOS requires macOS 12 or newer. Binaries are unsigned. Verify downloads with SHA256SUMS." \
+            aria2-* SHA256SUMS
