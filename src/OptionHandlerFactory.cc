@@ -438,7 +438,7 @@ std::vector<OptionHandler*> OptionHandlerFactory::createOptionHandlers()
   {
     OptionHandler* op(new NumberOptionHandler(PREF_MAX_CONNECTION_PER_SERVER,
                                               TEXT_MAX_CONNECTION_PER_SERVER,
-                                              "1", 1, 16, 'x'));
+                                              "1", 1, INT32_MAX, 'x'));
     op->addTag(TAG_BASIC);
     op->addTag(TAG_FTP);
     op->addTag(TAG_HTTP);
@@ -499,7 +499,7 @@ std::vector<OptionHandler*> OptionHandlerFactory::createOptionHandlers()
   }
   {
     OptionHandler* op(new UnitNumberOptionHandler(
-        PREF_MIN_SPLIT_SIZE, TEXT_MIN_SPLIT_SIZE, "20M", 1_m, 1_g, 'k'));
+        PREF_MIN_SPLIT_SIZE, TEXT_MIN_SPLIT_SIZE, "20M", 1_k, 1_g, 'k'));
     op->addTag(TAG_BASIC);
     op->addTag(TAG_FTP);
     op->addTag(TAG_HTTP);
@@ -903,7 +903,7 @@ std::vector<OptionHandler*> OptionHandlerFactory::createOptionHandlers()
   }
   {
     OptionHandler* op(new UnitNumberOptionHandler(
-        PREF_PIECE_LENGTH, TEXT_PIECE_LENGTH, "1M", 1_m, 1_g));
+        PREF_PIECE_LENGTH, TEXT_PIECE_LENGTH, "1M", 1_k, 1_g));
     op->addTag(TAG_ADVANCED);
     op->addTag(TAG_FTP);
     op->addTag(TAG_HTTP);
@@ -931,6 +931,22 @@ std::vector<OptionHandler*> OptionHandlerFactory::createOptionHandlers()
     op->setChangeGlobalOption(true);
     op->setChangeOptionForReserved(true);
     handlers.push_back(op);
+  }
+  {
+    auto addRetryOption = [&](PrefPtr pref, const char* description) {
+      auto op = new BooleanOptionHandler(pref, description, A2_V_FALSE,
+                                         OptionHandler::OPT_ARG);
+      op->addTag(TAG_ADVANCED);
+      op->addTag(TAG_HTTP);
+      op->setInitialOption(true);
+      op->setChangeGlobalOption(true);
+      op->setChangeOptionForReserved(true);
+      handlers.push_back(op);
+    };
+    addRetryOption(PREF_RETRY_ON_400, TEXT_RETRY_ON_400);
+    addRetryOption(PREF_RETRY_ON_403, TEXT_RETRY_ON_403);
+    addRetryOption(PREF_RETRY_ON_406, TEXT_RETRY_ON_406);
+    addRetryOption(PREF_RETRY_ON_UNKNOWN, TEXT_RETRY_ON_UNKNOWN);
   }
   {
     OptionHandler* op(new BooleanOptionHandler(
@@ -1056,6 +1072,17 @@ std::vector<OptionHandler*> OptionHandlerFactory::createOptionHandlers()
     OptionHandler* op(
         new BooleanOptionHandler(PREF_CONTENT_DISPOSITION_DEFAULT_UTF8,
                                  TEXT_CONTENT_DISPOSITION_DEFAULT_UTF8,
+                                 A2_V_FALSE, OptionHandler::OPT_ARG));
+    op->addTag(TAG_ADVANCED);
+    op->addTag(TAG_HTTP);
+    op->setInitialOption(true);
+    op->setChangeGlobalOption(true);
+    op->setChangeOptionForReserved(true);
+    handlers.push_back(op);
+  }
+  {
+    OptionHandler* op(
+        new BooleanOptionHandler(PREF_HTTP_WANT_DIGEST, TEXT_HTTP_WANT_DIGEST,
                                  A2_V_FALSE, OptionHandler::OPT_ARG));
     op->addTag(TAG_ADVANCED);
     op->addTag(TAG_HTTP);

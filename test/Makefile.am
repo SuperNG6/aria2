@@ -262,7 +262,8 @@ aria2c_LDADD = \
 	@WSLAY_LIBS@ \
 	@CPPUNIT_LIBS@ \
 	@TCMALLOC_LIBS@ \
-	@JEMALLOC_LIBS@
+	@JEMALLOC_LIBS@ \
+	@MIMALLOC_LIBS@
 
 AM_CPPFLAGS = \
 	-I$(top_srcdir)/src \
@@ -288,7 +289,8 @@ AM_CPPFLAGS = \
 	@LIBCARES_CFLAGS@ \
 	@WSLAY_CFLAGS@ \
 	@TCMALLOC_CFLAGS@ \
-	@JEMALLOC_CFLAGS@
+	@JEMALLOC_CFLAGS@ \
+	@MIMALLOC_CFLAGS@
 
 AM_LDFLAGS = \
 	@EXTRALDFLAGS@ \
@@ -298,7 +300,7 @@ AM_CFLAGS = @EXTRACFLAGS@
 
 AM_CXXFLAGS = @WARNCXXFLAGS@ @CXX1XCXXFLAGS@ @EXTRACXXFLAGS@
 
-EXTRA_DIST = tracker_proxy_test.py\
+EXTRA_DIST = download_options_test.py tracker_proxy_test.py\
 	4096chunk.txt\
 	chunkChecksumTestFile250.txt\
 	cookies.sqlite\

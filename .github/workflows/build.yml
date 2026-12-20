@@ -5,6 +5,7 @@ on: [push, pull_request]
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-22.04, macos-15]
         compiler: [gcc, clang]
@@ -100,3 +101,6 @@ jobs:
     - name: Build aria2
       run: |
         make -j"$(nproc 2> /dev/null || sysctl -n hw.ncpu)" check
+    - name: Show CppUnit failure details
+      if: failure() && hashFiles('test/aria2c.log') != ''
+      run: tail -n 150 test/aria2c.log

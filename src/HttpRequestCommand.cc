@@ -99,7 +99,9 @@ createHttpRequest(const std::shared_ptr<Request>& req,
   httpRequest->setOption(option.get());
   httpRequest->setProxyRequest(proxyRequest);
   httpRequest->setAcceptMetalink(rg->getDownloadContext()->getAcceptMetalink());
-  httpRequest->setNoWantDigest(option->getAsBool(PREF_NO_WANT_DIGEST_HEADER));
+  // 保留已有配置的显式禁用行为，避免两个相反的开关互相覆盖。
+  httpRequest->setNoWantDigest(!option->getAsBool(PREF_HTTP_WANT_DIGEST) ||
+                               option->getAsBool(PREF_NO_WANT_DIGEST_HEADER));
 
   if (option->getAsBool(PREF_HTTP_ACCEPT_GZIP)) {
     httpRequest->enableAcceptGZip();

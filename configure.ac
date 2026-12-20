@@ -66,6 +66,7 @@ ARIA2_ARG_WITHOUT([libcares])
 ARIA2_ARG_WITHOUT([libz])
 ARIA2_ARG_WITH([tcmalloc])
 ARIA2_ARG_WITH([jemalloc])
+ARIA2_ARG_WITH([mimalloc])
 ARIA2_ARG_WITHOUT([libssh2])
 
 ARIA2_ARG_DISABLE([ssl])
@@ -403,6 +404,7 @@ if test "x$with_gnutls" = "xyes" && test "x$have_ssl" != "xyes"; then
 fi
 
 have_openssl=no
+static_openssl_providers=no
 if test "x$with_openssl" = "xyes" && test "x$have_ssl" != "xyes"; then
   PKG_CHECK_MODULES([OPENSSL], [openssl >= 0.9.8],
                     [have_openssl=yes], [have_openssl=no])
@@ -420,6 +422,10 @@ if test "x$with_openssl" = "xyes" && test "x$have_ssl" != "xyes"; then
     AC_CHECK_FUNCS([EVP_sha256])
     AC_CHECK_FUNCS([EVP_sha384])
     AC_CHECK_FUNCS([EVP_sha512])
+    dnl 静态版不能依赖系统 legacy.so，插件可能引入另一份 libcrypto 和分配器。
+    if test "x$ARIA2_STATIC" = "xyes"; then
+      AC_CHECK_FUNC([OSSL_PROVIDER_load], [static_openssl_providers=yes])
+    fi
     LIBS=$save_LIBS
   else
     AC_MSG_WARN([$OPENSSL_PKG_ERRORS])
@@ -577,7 +583,8 @@ fi
 
 if test "x$have_libnettle" = "xyes" ||
    test "x$have_libgcrypt" = "xyes" ||
-   test "x$have_openssl" = "xyes"; then
+   (test "x$have_openssl" = "xyes" &&
+    test "x$static_openssl_providers" != "xyes"); then
   AM_CONDITIONAL([USE_INTERNAL_ARC4], false)
 else
   AC_DEFINE([USE_INTERNAL_ARC4], [1], [Define to 1 if internal ARC4 support is enabled.])
@@ -790,14 +797,12 @@ AC_CHECK_FUNCS([__argz_count \
                 utime \
                 utimes])
 
-dnl Put tcmalloc/jemalloc checks after the posix_memalign check.
-dnl These libraries may implement posix_memalign, while the usual CRT may not
-dnl (e.g. mingw). Since we aren't including the corresponding library headers
-dnl this will lead to undefined posix_memalign() errors when compiling
-if test "x$with_tcmalloc_requested" = "xyes" &&
-   test "x$with_jemalloc_requested" = "xyes"; then
-  AC_MSG_FAILURE([Cannot use both, tcmalloc and jemalloc!])
-fi
+dnl 分配器可能自带 posix_memalign，需要在系统函数检测之后再检查，且只能选一个。
+case "$with_tcmalloc:$with_jemalloc:$with_mimalloc" in
+  yes:yes:*|yes:*:yes|*:yes:yes)
+    AC_MSG_FAILURE([Choose only one of tcmalloc, jemalloc and mimalloc.])
+    ;;
+esac
 
 have_tcmalloc=no
 if test "x$with_tcmalloc" = "xyes"; then
@@ -838,6 +843,18 @@ if test "x$with_jemalloc" = "xyes"; then
       fi
     fi
   fi
+fi
+
+have_mimalloc=no
+if test "x$with_mimalloc" = "xyes"; then
+  dnl 发行版可能不提供 .pc 文件，回退时检测 mimalloc 专有符号，避免误匹配 libc。
+  PKG_CHECK_MODULES([MIMALLOC], [mimalloc], [have_mimalloc=yes], [
+    AC_CHECK_LIB([mimalloc], [mi_malloc], [
+      have_mimalloc=yes
+      MIMALLOC_CFLAGS=
+      MIMALLOC_LIBS="-lmimalloc"
+    ], [ARIA2_DEP_NOT_MET([mimalloc])])
+  ])
 fi
 
 have_epoll=no
@@ -1107,6 +1124,7 @@ Zlib:           $have_zlib (CFLAGS='$ZLIB_CFLAGS' LIBS='$ZLIB_LIBS')
 Libssh2:        $have_libssh2 (CFLAGS='$LIBSSH2_CFLAGS' LIBS='$LIBSSH2_LIBS')
 Tcmalloc:       $have_tcmalloc (CFLAGS='$TCMALLOC_CFLAGS' LIBS='$TCMALLOC_LIBS')
 Jemalloc:       $have_jemalloc (CFLAGS='$JEMALLOC_CFLAGS' LIBS='$JEMALLOC_LIBS')
+Mimalloc:       $have_mimalloc (CFLAGS='$MIMALLOC_CFLAGS' LIBS='$MIMALLOC_LIBS')
 Epoll:          $have_epoll
 Bittorrent:     $enable_bittorrent
 Metalink:       $enable_metalink

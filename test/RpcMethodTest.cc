@@ -36,6 +36,7 @@ class RpcMethodTest : public CppUnit::TestFixture {
   CPPUNIT_TEST_SUITE(RpcMethodTest);
   CPPUNIT_TEST(testAuthorize);
   CPPUNIT_TEST(testAddUri);
+  CPPUNIT_TEST(testHttpDownloadOptions);
   CPPUNIT_TEST(testAddUri_withoutUri);
   CPPUNIT_TEST(testAddUri_notUri);
   CPPUNIT_TEST(testAddUri_withBadOption);
@@ -106,6 +107,7 @@ public:
 
   void testAuthorize();
   void testAddUri();
+  void testHttpDownloadOptions();
   void testAddUri_withoutUri();
   void testAddUri_notUri();
   void testAddUri_withBadOption();
@@ -250,6 +252,57 @@ void RpcMethodTest::testAddUri()
                          findReservedGroup(e_->getRequestGroupMan().get(), gid)
                              ->getOption()
                              ->get(PREF_DIR));
+  }
+}
+
+void RpcMethodTest::testHttpDownloadOptions()
+{
+  const PrefPtr flags[] = {PREF_RETRY_ON_400, PREF_RETRY_ON_403,
+                           PREF_RETRY_ON_406, PREF_RETRY_ON_UNKNOWN,
+                           PREF_HTTP_WANT_DIGEST};
+  auto add = createReq(AddUriRpcMethod::getMethodName());
+  auto uris = List::g();
+  uris->append("http://localhost/file");
+  add.params->append(std::move(uris));
+  auto initial = Dict::g();
+  initial->put(PREF_MAX_CONNECTION_PER_SERVER->k, "32");
+  initial->put(PREF_MIN_SPLIT_SIZE->k, "1K");
+  initial->put(PREF_PIECE_LENGTH->k, "1K");
+  for (auto pref : flags) {
+    initial->put(pref->k, "true");
+  }
+  add.params->append(std::move(initial));
+  auto res = AddUriRpcMethod().execute(std::move(add), e_.get());
+  CPPUNIT_ASSERT_EQUAL(0, res.code);
+  const auto& groups = e_->getRequestGroupMan()->getReservedGroups();
+  CPPUNIT_ASSERT_EQUAL(size_t(1), groups.size());
+  auto group = *groups.begin();
+  auto option = group->getOption();
+  CPPUNIT_ASSERT_EQUAL(32, option->getAsInt(PREF_MAX_CONNECTION_PER_SERVER));
+  CPPUNIT_ASSERT_EQUAL(1024, option->getAsInt(PREF_MIN_SPLIT_SIZE));
+  CPPUNIT_ASSERT_EQUAL(1024, group->getDownloadContext()->getPieceLength());
+
+  // 等待队列中的任务可以独立覆盖全局选项。
+  auto global = createReq(ChangeGlobalOptionRpcMethod::getMethodName());
+  auto change = createReq(ChangeOptionRpcMethod::getMethodName());
+  change.params->append(GroupId::toHex(group->getGID()));
+  auto defaults = Dict::g();
+  auto overrides = Dict::g();
+  for (auto pref : flags) {
+    CPPUNIT_ASSERT(option->getAsBool(pref));
+    CPPUNIT_ASSERT(!e_->getOption()->getAsBool(pref));
+    defaults->put(pref->k, "true");
+    overrides->put(pref->k, "false");
+  }
+  global.params->append(std::move(defaults));
+  change.params->append(std::move(overrides));
+  res = ChangeGlobalOptionRpcMethod().execute(std::move(global), e_.get());
+  CPPUNIT_ASSERT_EQUAL(0, res.code);
+  res = ChangeOptionRpcMethod().execute(std::move(change), e_.get());
+  CPPUNIT_ASSERT_EQUAL(0, res.code);
+  for (auto pref : flags) {
+    CPPUNIT_ASSERT(e_->getOption()->getAsBool(pref));
+    CPPUNIT_ASSERT(!option->getAsBool(pref));
   }
 }
 

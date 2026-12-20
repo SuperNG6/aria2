@@ -386,9 +386,10 @@ SRCS += \
 endif # HAVE_LIBGMP
 
 if HAVE_OPENSSL
-SRCS += \
-	LibsslARC4Encryptor.cc LibsslARC4Encryptor.h \
-        LibsslDHKeyExchange.cc LibsslDHKeyExchange.h
+if !USE_INTERNAL_ARC4
+SRCS += LibsslARC4Encryptor.cc LibsslARC4Encryptor.h
+endif
+SRCS += LibsslDHKeyExchange.cc LibsslDHKeyExchange.h
 if !HAVE_APPLETLS
 SRCS += \
 	LibsslTLSContext.cc LibsslTLSContext.h \
@@ -720,7 +721,8 @@ AM_CPPFLAGS = \
 	@LIBCARES_CFLAGS@ \
 	@WSLAY_CFLAGS@ \
 	@TCMALLOC_CFLAGS@ \
-	@JEMALLOC_CFLAGS@
+	@JEMALLOC_CFLAGS@ \
+	@MIMALLOC_CFLAGS@
 
 AM_LDFLAGS = \
 	@EXTRALDFLAGS@ \
@@ -744,6 +746,7 @@ EXTLDADD = @ALLOCA@ \
 	@WSLAY_LIBS@ \
 	@TCMALLOC_LIBS@ \
 	@JEMALLOC_LIBS@ \
+	@MIMALLOC_LIBS@ \
 	@LTLIBINTL@
 
 LDADD = libaria2.la
