@@ -274,6 +274,10 @@ To use mimalloc, install its development library and configure with
 ``--with-jemalloc`` and ``--with-tcmalloc``. The system allocator remains
 the default.
 
+With ``ARIA2_STATIC=yes`` and OpenSSL 3, the BitTorrent implementation
+uses aria2's built-in ARC4 support. This avoids loading the system's
+OpenSSL legacy module into a statically linked executable.
+
 After configuration is done, run ``make`` to compile the program::
 
     $ make

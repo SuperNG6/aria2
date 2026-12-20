@@ -135,6 +135,8 @@ elif [[ $TARGET == windows-* ]]; then
   "$host-objdump" -p src/aria2c.exe | grep 'DLL Name'
 fi
 if [[ $TARGET == linux-amd64 ]]; then
+  # 模拟没有安装 OpenSSL 插件的目标系统，避免静态版意外依赖构建机。
+  export OPENSSL_MODULES="$PWD/no-openssl-modules"
   src/aria2c --no-conf --version
   ARIA2C="$PWD/src/aria2c" python3 -B ../test/download_options_test.py
   ARIA2C="$PWD/src/aria2c" python3 -B ../test/tracker_proxy_test.py

@@ -404,6 +404,7 @@ if test "x$with_gnutls" = "xyes" && test "x$have_ssl" != "xyes"; then
 fi
 
 have_openssl=no
+static_openssl_providers=no
 if test "x$with_openssl" = "xyes" && test "x$have_ssl" != "xyes"; then
   PKG_CHECK_MODULES([OPENSSL], [openssl >= 0.9.8],
                     [have_openssl=yes], [have_openssl=no])
@@ -421,6 +422,10 @@ if test "x$with_openssl" = "xyes" && test "x$have_ssl" != "xyes"; then
     AC_CHECK_FUNCS([EVP_sha256])
     AC_CHECK_FUNCS([EVP_sha384])
     AC_CHECK_FUNCS([EVP_sha512])
+    dnl 静态版不能依赖系统 legacy.so，插件可能引入另一份 libcrypto 和分配器。
+    if test "x$ARIA2_STATIC" = "xyes"; then
+      AC_CHECK_FUNC([OSSL_PROVIDER_load], [static_openssl_providers=yes])
+    fi
     LIBS=$save_LIBS
   else
     AC_MSG_WARN([$OPENSSL_PKG_ERRORS])
@@ -578,7 +583,8 @@ fi
 
 if test "x$have_libnettle" = "xyes" ||
    test "x$have_libgcrypt" = "xyes" ||
-   test "x$have_openssl" = "xyes"; then
+   (test "x$have_openssl" = "xyes" &&
+    test "x$static_openssl_providers" != "xyes"); then
   AM_CONDITIONAL([USE_INTERNAL_ARC4], false)
 else
   AC_DEFINE([USE_INTERNAL_ARC4], [1], [Define to 1 if internal ARC4 support is enabled.])

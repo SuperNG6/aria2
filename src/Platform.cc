@@ -119,12 +119,13 @@ bool Platform::setUp()
 
 #ifdef HAVE_OPENSSL
 #  if OPENSSL_VERSION_NUMBER >= 0x30000000L
-  // RC4 is in the legacy provider.
+#    ifndef USE_INTERNAL_ARC4
+  // 仅使用 OpenSSL 的 RC4 实现时才需要加载外部兼容模块。
   legacy_provider_ = OSSL_PROVIDER_load(nullptr, "legacy");
   if (!legacy_provider_) {
     throw DL_ABORT_EX("OSSL_PROVIDER_load 'legacy' failed.");
   }
-
+#    endif // !USE_INTERNAL_ARC4
   default_provider_ = OSSL_PROVIDER_load(nullptr, "default");
   if (!default_provider_) {
     throw DL_ABORT_EX("OSSL_PROVIDER_load 'default' failed.");

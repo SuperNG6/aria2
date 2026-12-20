@@ -386,9 +386,10 @@ SRCS += \
 endif # HAVE_LIBGMP
 
 if HAVE_OPENSSL
-SRCS += \
-	LibsslARC4Encryptor.cc LibsslARC4Encryptor.h \
-        LibsslDHKeyExchange.cc LibsslDHKeyExchange.h
+if !USE_INTERNAL_ARC4
+SRCS += LibsslARC4Encryptor.cc LibsslARC4Encryptor.h
+endif
+SRCS += LibsslDHKeyExchange.cc LibsslDHKeyExchange.h
 if !HAVE_APPLETLS
 SRCS += \
 	LibsslTLSContext.cc LibsslTLSContext.h \
