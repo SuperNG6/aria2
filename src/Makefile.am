@@ -589,6 +589,11 @@ SRCS += \
 	ShareRatioSeedCriteria.cc ShareRatioSeedCriteria.h\
 	SimpleBtMessage.cc SimpleBtMessage.h\
 	TimeSeedCriteria.cc TimeSeedCriteria.h\
+	Socks5Session.cc Socks5Session.h\
+	Socks5Handshake.cc Socks5Handshake.h\
+	TrackerHttpConnectCommand.cc TrackerHttpConnectCommand.h\
+	UDPTrackerProxyCommand.cc UDPTrackerProxyCommand.h\
+	TrackerProxy.cc TrackerProxy.h\
 	TrackerWatcherCommand.cc TrackerWatcherCommand.h\
 	UDPTrackerClient.cc UDPTrackerClient.h\
 	UDPTrackerRequest.cc UDPTrackerRequest.h\

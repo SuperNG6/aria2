@@ -216,6 +216,7 @@ aria2c_SOURCES += BtAllowedFastMessageTest.cc\
 	PeerConnectionTest.cc\
 	ValueBaseBencodeParserTest.cc\
 	ExtensionMessageRegistryTest.cc\
+	Socks5HandshakeTest.cc\
 	UDPTrackerClientTest.cc
 endif # ENABLE_BITTORRENT
 
@@ -297,7 +298,8 @@ AM_CFLAGS = @EXTRACFLAGS@
 
 AM_CXXFLAGS = @WARNCXXFLAGS@ @CXX1XCXXFLAGS@ @EXTRACXXFLAGS@
 
-EXTRA_DIST = 4096chunk.txt\
+EXTRA_DIST = tracker_proxy_test.py\
+	4096chunk.txt\
 	chunkChecksumTestFile250.txt\
 	cookies.sqlite\
 	chromium_cookies.sqlite\

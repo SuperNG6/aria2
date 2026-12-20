@@ -142,6 +142,7 @@ std::shared_ptr<Request> FileEntry::getRequestWithInFlightHosts(
         break;
       }
       req = std::make_shared<Request>();
+      req->setTrackerProxy(trackerProxy_);
       if (req->setUri(uri)) {
         if (std::count(std::begin(inFlightHosts), std::end(inFlightHosts),
                        req->getHost()) >= maxConnectionPerServer_) {
@@ -222,7 +223,7 @@ std::shared_ptr<Request> FileEntry::getRequest(
   if (i != std::end(requestPool_)) {
     req = *i;
     requestPool_.erase(i);
-    A2_LOG_DEBUG(fmt("Picked up from pool: %s", req->getUri().c_str()));
+    A2_LOG_DEBUG(fmt("Picked up from pool: %s", req->uriForLog()));
   }
 
   inFlightRequests_.insert(req);
@@ -312,6 +313,7 @@ std::shared_ptr<Request> FileEntry::findFasterRequest(
   if (!fastCands.empty()) {
     std::sort(fastCands.begin(), fastCands.end(), ServerStatFaster());
     auto fastestRequest = std::make_shared<Request>();
+    fastestRequest->setTrackerProxy(trackerProxy_);
     const std::string& uri = fastCands.front().second;
     A2_LOG_DEBUG(fmt("Selected %s from fastCands", uri.c_str()));
     // Candidate URIs where already parsed when populating fastCands.

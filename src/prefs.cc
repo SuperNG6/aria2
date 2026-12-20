@@ -557,6 +557,12 @@ PrefPtr PREF_DHT_MESSAGE_TIMEOUT = makePref("dht-message-timeout");
 PrefPtr PREF_ON_BT_DOWNLOAD_COMPLETE = makePref("on-bt-download-complete");
 // values: string
 PrefPtr PREF_BT_TRACKER = makePref("bt-tracker");
+PrefPtr PREF_BT_TRACKER_PROXY = makePref("bt-tracker-proxy");
+PrefPtr PREF_BT_TRACKER_PROXY_USER = makePref("bt-tracker-proxy-user");
+PrefPtr PREF_BT_TRACKER_PROXY_PASSWD = makePref("bt-tracker-proxy-passwd");
+PrefPtr PREF_BT_TRACKER_PROXY_REMOTE_DNS =
+    makePref("bt-tracker-proxy-remote-dns");
+PrefPtr PREF_BT_TRACKER_PROXY_UDP = makePref("bt-tracker-proxy-udp");
 // values: string
 PrefPtr PREF_BT_EXCLUDE_TRACKER = makePref("bt-exclude-tracker");
 // values: true | false

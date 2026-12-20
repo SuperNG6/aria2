@@ -64,6 +64,10 @@
 #  include "daemon.h"
 #endif // !HAVE_DAEMON
 
+#ifdef ENABLE_BITTORRENT
+#  include "TrackerProxy.h"
+#endif
+
 namespace aria2 {
 
 extern void showVersion();
@@ -279,6 +283,9 @@ error_code::Value option_processing(Option& op, bool standalone,
     op.setParent(confOption);
     oparser->parse(op, cmdstream);
     oparser->parse(op, options);
+#ifdef ENABLE_BITTORRENT
+    TrackerProxy::parse(op);
+#endif
   }
   catch (OptionHandlerException& e) {
     global::cerr()->printf("%s", e.stackTrace().c_str());

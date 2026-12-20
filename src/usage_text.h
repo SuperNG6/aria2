@@ -781,6 +781,19 @@
     "                              network.")
 #define TEXT_DHT_FILE_PATH6                     \
   _(" --dht-file-path6=PATH        Change the IPv6 DHT routing table file to PATH.")
+#define TEXT_BT_TRACKER_PROXY                                           \
+  _(" --bt-tracker-proxy=URI        Use socks5://HOST:PORT for BitTorrent tracker\n" \
+    "                              requests only. Peer connections stay direct.")
+#define TEXT_BT_TRACKER_PROXY_USER                                      \
+  _(" --bt-tracker-proxy-user=USER  Set the tracker SOCKS5 username.")
+#define TEXT_BT_TRACKER_PROXY_PASSWD                                    \
+  _(" --bt-tracker-proxy-passwd=PASSWD Set the tracker SOCKS5 password.")
+#define TEXT_BT_TRACKER_PROXY_REMOTE_DNS                                \
+  _(" --bt-tracker-proxy-remote-dns[=true|false] Resolve tracker names through\n" \
+    "                              the SOCKS5 proxy.")
+#define TEXT_BT_TRACKER_PROXY_UDP                                       \
+  _(" --bt-tracker-proxy-udp[=true|false] Use SOCKS5 for UDP trackers. Set to\n" \
+    "                              false to allow direct UDP tracker requests.")
 #define TEXT_BT_TRACKER                                                 \
   _(" --bt-tracker=URI[,...]       Comma separated list of additional BitTorrent\n" \
     "                              tracker's announce URI. These URIs are not\n" \

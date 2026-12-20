@@ -1681,6 +1681,30 @@ std::vector<OptionHandler*> OptionHandlerFactory::createOptionHandlers()
     handlers.push_back(op);
   }
   {
+    auto addTrackerOption = [&](OptionHandler* op) {
+      op->addTag(TAG_BITTORRENT);
+      op->setInitialOption(true);
+      handlers.push_back(op);
+    };
+    addTrackerOption(new DefaultOptionHandler(
+        PREF_BT_TRACKER_PROXY, TEXT_BT_TRACKER_PROXY, NO_DEFAULT_VALUE,
+        "socks5://HOST:PORT"));
+    auto user = new DefaultOptionHandler(PREF_BT_TRACKER_PROXY_USER,
+                                         TEXT_BT_TRACKER_PROXY_USER);
+    user->setEraseAfterParse(true);
+    addTrackerOption(user);
+    auto password = new DefaultOptionHandler(PREF_BT_TRACKER_PROXY_PASSWD,
+                                             TEXT_BT_TRACKER_PROXY_PASSWD);
+    password->setEraseAfterParse(true);
+    addTrackerOption(password);
+    addTrackerOption(new BooleanOptionHandler(
+        PREF_BT_TRACKER_PROXY_REMOTE_DNS, TEXT_BT_TRACKER_PROXY_REMOTE_DNS,
+        A2_V_TRUE, OptionHandler::OPT_ARG));
+    addTrackerOption(new BooleanOptionHandler(
+        PREF_BT_TRACKER_PROXY_UDP, TEXT_BT_TRACKER_PROXY_UDP, A2_V_TRUE,
+        OptionHandler::OPT_ARG));
+  }
+  {
     OptionHandler* op(new NumberOptionHandler(PREF_BT_TRACKER_CONNECT_TIMEOUT,
                                               TEXT_BT_TRACKER_CONNECT_TIMEOUT,
                                               "60", 1, 600));

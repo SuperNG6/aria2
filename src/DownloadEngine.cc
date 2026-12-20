@@ -391,6 +391,10 @@ void DownloadEngine::poolSocket(const std::shared_ptr<Request>& request,
                                 const std::shared_ptr<SocketCore>& socket,
                                 std::chrono::seconds timeout)
 {
+  // A dedicated SOCKS5 tunnel cannot be reused by ordinary HTTP requests.
+  if (request->usesTrackerProxy()) {
+    return;
+  }
   if (proxyRequest) {
     // If proxy is defined, then pool socket with its hostname.
     poolSocket(request->getHost(), request->getPort(), proxyRequest->getHost(),

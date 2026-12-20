@@ -191,7 +191,7 @@ bool AbstractCommand::execute()
       A2_LOG_DEBUG(fmt("CUID#%" PRId64
                        " - Discard original URI=%s because it is"
                        " requested.",
-                       getCuid(), req_->getUri().c_str()));
+                       getCuid(), req_->uriForLog()));
       return prepareForRetry(0);
     }
 
@@ -347,8 +347,8 @@ bool AbstractCommand::execute()
     requestGroup_->setLastErrorCode(err.getErrorCode(), err.what());
     if (req_) {
       A2_LOG_ERROR_EX(
-          fmt(MSG_DOWNLOAD_ABORTED, getCuid(), req_->getUri().c_str()),
-          DL_ABORT_EX2(fmt("URI=%s", req_->getCurrentUri().c_str()), err));
+          fmt(MSG_DOWNLOAD_ABORTED, getCuid(), req_->uriForLog()),
+          DL_ABORT_EX2(fmt("URI=%s", req_->currentUriForLog()), err));
       fileEntry_->addURIResult(req_->getUri(), err.getErrorCode());
       if (err.getErrorCode() == error_code::CANNOT_RESUME) {
         requestGroup_->increaseResumeFailureCount();
@@ -364,8 +364,8 @@ bool AbstractCommand::execute()
   catch (DlRetryEx& err) {
     assert(req_);
     A2_LOG_INFO_EX(
-        fmt(MSG_RESTARTING_DOWNLOAD, getCuid(), req_->getUri().c_str()),
-        DL_RETRY_EX2(fmt("URI=%s", req_->getCurrentUri().c_str()), err));
+        fmt(MSG_RESTARTING_DOWNLOAD, getCuid(), req_->uriForLog()),
+        DL_RETRY_EX2(fmt("URI=%s", req_->currentUriForLog()), err));
     req_->addTryCount();
     req_->resetRedirectCount();
     req_->resetUri();
@@ -375,7 +375,7 @@ bool AbstractCommand::execute()
     if (isAbort) {
       A2_LOG_INFO(fmt(MSG_MAX_TRY, getCuid(), req_->getTryCount()));
       A2_LOG_ERROR_EX(
-          fmt(MSG_DOWNLOAD_ABORTED, getCuid(), req_->getUri().c_str()), err);
+          fmt(MSG_DOWNLOAD_ABORTED, getCuid(), req_->uriForLog()), err);
       fileEntry_->addURIResult(req_->getUri(), err.getErrorCode());
       requestGroup_->setLastErrorCode(err.getErrorCode(), err.what());
       if (err.getErrorCode() == error_code::CANNOT_RESUME) {
@@ -399,8 +399,8 @@ bool AbstractCommand::execute()
     requestGroup_->setLastErrorCode(err.getErrorCode(), err.what());
     if (req_) {
       A2_LOG_ERROR_EX(
-          fmt(MSG_DOWNLOAD_ABORTED, getCuid(), req_->getUri().c_str()),
-          DL_ABORT_EX2(fmt("URI=%s", req_->getCurrentUri().c_str()), err));
+          fmt(MSG_DOWNLOAD_ABORTED, getCuid(), req_->uriForLog()),
+          DL_ABORT_EX2(fmt("URI=%s", req_->currentUriForLog()), err));
       fileEntry_->addURIResult(req_->getUri(), err.getErrorCode());
     }
     else {
@@ -449,7 +449,7 @@ bool AbstractCommand::prepareForRetry(time_t wait)
 
     fileEntry_->poolRequest(req_);
     A2_LOG_DEBUG(fmt("CUID#%" PRId64 " - Pooling request URI=%s", getCuid(),
-                     req_->getUri().c_str()));
+                     req_->uriForLog()));
     if (getSegmentMan()) {
       getSegmentMan()->recognizeSegmentFor(fileEntry_);
     }

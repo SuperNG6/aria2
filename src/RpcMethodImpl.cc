@@ -1177,7 +1177,8 @@ void pushRequestOption(Dict* dict, const std::shared_ptr<Option>& option,
   for (size_t i = 1, len = option::countOption(); i < len; ++i) {
     PrefPtr pref = option::i2p(i);
     const OptionHandler* h = oparser->find(pref);
-    if (h && h->getInitialOption() && option->defined(pref)) {
+    if (pref != PREF_BT_TRACKER_PROXY_PASSWD && h && h->getInitialOption() &&
+        option->defined(pref)) {
       dict->put(pref->k, option->get(pref));
     }
   }
@@ -1212,7 +1213,8 @@ GetGlobalOptionRpcMethod::process(const RpcRequest& req, DownloadEngine* e)
   auto result = Dict::g();
   for (size_t i = 0, len = e->getOption()->getTable().size(); i < len; ++i) {
     PrefPtr pref = option::i2p(i);
-    if (pref == PREF_RPC_SECRET || !e->getOption()->defined(pref)) {
+    if (pref == PREF_RPC_SECRET || pref == PREF_BT_TRACKER_PROXY_PASSWD ||
+        !e->getOption()->defined(pref)) {
       continue;
     }
     const OptionHandler* h = getOptionParser()->find(pref);

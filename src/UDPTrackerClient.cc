@@ -135,8 +135,12 @@ struct CollectAddrPortMatch {
 int UDPTrackerClient::receiveReply(std::shared_ptr<UDPTrackerRequest>& recvReq,
                                    const unsigned char* data, size_t length,
                                    const std::string& remoteAddr,
-                                   uint16_t remotePort, const Timer& now)
+                                   uint16_t remotePort, const Timer& now,
+                                   bool ipv6)
 {
+  if (length < 8) {
+    return -1;
+  }
   int32_t action = bittorrent::getIntParam(data, 0);
   switch (action) {
   case UDPT_ACT_CONNECT: {
@@ -194,9 +198,10 @@ int UDPTrackerClient::receiveReply(std::shared_ptr<UDPTrackerRequest>& recvReq,
     req->reply->seeders = bittorrent::getIntParam(data, 16);
 
     int numPeers = 0;
-    for (size_t i = 20; i < length; i += 6) {
-      std::pair<std::string, uint16_t> hostport =
-          bittorrent::unpackcompact(data + i, AF_INET);
+    const size_t stride = ipv6 ? 18 : 6;
+    for (size_t i = 20; i + stride <= length; i += stride) {
+      auto hostport =
+          bittorrent::unpackcompact(data + i, ipv6 ? AF_INET6 : AF_INET);
       if (!hostport.first.empty()) {
         req->reply->peers.push_back(hostport);
         ++numPeers;

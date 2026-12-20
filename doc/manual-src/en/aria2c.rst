@@ -835,6 +835,56 @@ BitTorrent Specific Options
   tracker. If ``0`` is set, aria2 determines interval based on the
   response of tracker and the download progress.  Default: ``0``
 
+.. option:: --bt-tracker-proxy=<URI>
+
+  Use a SOCKS5 proxy for HTTP, HTTPS and UDP BitTorrent tracker
+  announces. Specify ``socks5://HOST:PORT``, for example
+  ``socks5://127.0.0.1:7890`` or ``socks5://[::1]:1080``. Use the
+  separate username and password options for authentication. An empty
+  value (the default) preserves the existing proxy settings.
+
+  This setting takes precedence over HTTP proxy and :option:`--no-proxy`
+  settings for tracker requests, including HTTP redirects. A proxy
+  failure follows the tracker retry policy without falling back to a
+  direct connection. :option:`--bt-tracker-connect-timeout` covers the
+  SOCKS5 handshake. HTTPS uses the tracker's hostname for TLS.
+
+  Peer connections and metadata exchange remain direct. DHT, peer
+  exchange, local peer discovery, web seeds and ordinary downloads retain
+  their existing settings. Peers can see your IP address. A tracker may
+  advertise the proxy's address, which can reduce incoming connections.
+
+  Set these options when creating a download, including via
+  ``aria2.addUri`` and ``aria2.addTorrent``. Supply RPC option values as
+  strings. An empty proxy URI restores the original routing for that task.
+
+.. option:: --bt-tracker-proxy-user=<USER>
+
+  Set the SOCKS5 tracker proxy username. Set both username and password
+  (1 to 255 bytes each) or leave both empty for unauthenticated access.
+
+.. option:: --bt-tracker-proxy-passwd=<PASSWD>
+
+  Set the SOCKS5 tracker proxy password. RPC option queries omit this
+  value. Use a trusted proxy because SOCKS5 username/password
+  authentication does not encrypt credentials. Protect configuration
+  and saved session files containing credentials.
+
+.. option:: --bt-tracker-proxy-remote-dns [true|false]
+
+  Send tracker hostnames to the SOCKS5 proxy for resolution. If
+  ``false``, resolve tracker names locally and send the resulting IP
+  address through the proxy. The proxy host itself is resolved locally.
+  Default: ``true``
+
+.. option:: --bt-tracker-proxy-udp [true|false]
+
+  When :option:`--bt-tracker-proxy` is set, use SOCKS5 UDP ASSOCIATE
+  for UDP trackers, even when DHT is disabled. The proxy must support
+  UDP relay. If the proxy refuses UDP, aria2 can try the next tracker.
+  Set ``false`` to allow direct UDP tracker requests using the original
+  IPv4 DHT transport and local name resolution. Default: ``true``
+
 .. option:: --bt-tracker-timeout=<SEC>
 
   Set timeout in seconds. Default: ``60``
@@ -2146,6 +2196,11 @@ of URIs. These optional lines must start with white space(s).
   * :option:`bt-tracker <--bt-tracker>`
   * :option:`bt-tracker-connect-timeout <--bt-tracker-connect-timeout>`
   * :option:`bt-tracker-interval <--bt-tracker-interval>`
+  * :option:`bt-tracker-proxy <--bt-tracker-proxy>`
+  * :option:`bt-tracker-proxy-user <--bt-tracker-proxy-user>`
+  * :option:`bt-tracker-proxy-passwd <--bt-tracker-proxy-passwd>`
+  * :option:`bt-tracker-proxy-remote-dns <--bt-tracker-proxy-remote-dns>`
+  * :option:`bt-tracker-proxy-udp <--bt-tracker-proxy-udp>`
   * :option:`bt-tracker-timeout <--bt-tracker-timeout>`
   * :option:`check-integrity <-V>`
   * :option:`checksum <--checksum>`
@@ -4242,6 +4297,23 @@ Ignore all tracker announce URIs defined in file.torrent and use
 .. code-block:: console
 
   $ aria2c --bt-exclude-tracker="*" --bt-tracker="http://tracker1/announce,http://tracker2/announce" file.torrent
+
+
+Use a SOCKS5 proxy for trackers
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. code-block:: console
+
+  $ aria2c --bt-tracker-proxy=socks5://127.0.0.1:7890 file.torrent
+
+To use the same settings for new downloads, put the following in
+``aria2.conf``:
+
+.. code-block:: ini
+
+  bt-tracker-proxy=socks5://127.0.0.1:7890
+  bt-tracker-proxy-remote-dns=true
+  bt-tracker-proxy-udp=true
 
 
 More advanced HTTP features

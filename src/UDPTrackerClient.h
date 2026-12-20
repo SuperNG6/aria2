@@ -77,7 +77,7 @@ public:
   int receiveReply(std::shared_ptr<UDPTrackerRequest>& req,
                    const unsigned char* data, size_t length,
                    const std::string& remoteAddr, uint16_t remotePort,
-                   const Timer& now);
+                   const Timer& now, bool ipv6 = false);
 
   // Creates data frame for the next pending request. This function
   // always processes first entry of pendingRequests_.  If the data is

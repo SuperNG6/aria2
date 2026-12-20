@@ -50,6 +50,10 @@
 #include "a2functional.h"
 #include "util.h"
 
+#ifdef ENABLE_BITTORRENT
+#  include "TrackerProxy.h"
+#endif
+
 namespace aria2 {
 
 namespace rpc {
@@ -122,6 +126,10 @@ void gatherOption(InputIterator first, InputIterator last, Pred pred,
     if (opval) {
       handler->parse(*option, opval->s());
     }
+    else if (util::startsWith(optionName, "bt-tracker-proxy")) {
+      // Silently ignoring a bad proxy value could send an announce directly.
+      throw DL_ABORT_EX(optionName + " requires a string");
+    }
     else if (handler->getCumulative()) {
       // header and index-out option can take array as value
       const List* oplist = downcast<List>((*first).second);
@@ -144,6 +152,9 @@ void RpcMethod::gatherRequestOption(Option* option, const Dict* optionsDict)
     gatherOption(optionsDict->begin(), optionsDict->end(),
                  std::mem_fn(&OptionHandler::getInitialOption), option,
                  optionParser_);
+#ifdef ENABLE_BITTORRENT
+    TrackerProxy::parse(*option);
+#endif
   }
 }
 

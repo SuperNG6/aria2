@@ -117,6 +117,10 @@
 #  include "MetalinkPostDownloadHandler.h"
 #endif // ENABLE_METALINK
 
+#ifdef ENABLE_BITTORRENT
+#  include "TrackerProxy.h"
+#endif
+
 namespace aria2 {
 
 RequestGroup::RequestGroup(const std::shared_ptr<GroupId>& gid,
@@ -154,6 +158,9 @@ RequestGroup::RequestGroup(const std::shared_ptr<GroupId>& gid,
       inMemoryDownload_(false),
       seedOnly_(false)
 {
+#ifdef ENABLE_BITTORRENT
+  TrackerProxy::parse(*option);
+#endif
   fileAllocationEnabled_ = option_->get(PREF_FILE_ALLOCATION) != V_NONE;
   if (!option_->getAsBool(PREF_DRY_RUN)) {
     initializePreDownloadHandler();

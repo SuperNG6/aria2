@@ -86,7 +86,8 @@ private:
 
 class UDPAnnRequest : public AnnRequest {
 public:
-  UDPAnnRequest(const std::shared_ptr<UDPTrackerRequest>& req);
+  UDPAnnRequest(const std::shared_ptr<UDPTrackerRequest>& req,
+                const std::shared_ptr<Option>& proxyOption);
   virtual ~UDPAnnRequest();
   virtual bool stopped() const CXX11_OVERRIDE;
   virtual bool success() const CXX11_OVERRIDE;
@@ -97,6 +98,7 @@ public:
 
 private:
   std::shared_ptr<UDPTrackerRequest> req_;
+  std::shared_ptr<Option> proxyOption_;
 };
 
 class TrackerWatcherCommand : public Command {
@@ -125,7 +127,8 @@ private:
 
   std::unique_ptr<AnnRequest> createUDPAnnRequest(const std::string& host,
                                                   uint16_t port,
-                                                  uint16_t localPort);
+                                                  uint16_t localPort,
+                                                  bool useProxy);
 
   void addConnection();
 

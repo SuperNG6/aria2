@@ -183,8 +183,14 @@ bool HttpServer::receiveRequest()
   if (headerProcessor_->parse(socketRecvBuffer_->getBuffer(),
                               socketRecvBuffer_->getBufferLength())) {
     lastRequestHeader_ = headerProcessor_->getResult();
-    A2_LOG_INFO(fmt("HTTP Server received request\n%s",
-                    headerProcessor_->getHeaderString().c_str()));
+    // JSON-RPC GET parameters can contain credentials.
+    if (getRequestPath().find('?') == std::string::npos) {
+      A2_LOG_INFO(fmt("HTTP Server received request\n%s",
+                      headerProcessor_->getHeaderString().c_str()));
+    }
+    else {
+      A2_LOG_INFO("HTTP Server received request with query parameters");
+    }
     socketRecvBuffer_->drain(headerProcessor_->getLastBytesProcessed());
     bodyConsumed_ = 0;
     if (setupResponseRecv() < 0) {

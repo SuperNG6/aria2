@@ -71,6 +71,7 @@ private:
   int maxPipelinedRequest_;
   std::shared_ptr<PeerStat> peerStat_;
   bool removalRequested_;
+  bool trackerProxy_ = false;
   uint16_t connectedPort_;
   Timer wakeTime_;
 
@@ -91,6 +92,17 @@ public:
   int getTryCount() const { return tryCount_; }
   void resetRedirectCount();
   int getRedirectCount() const { return redirectCount_; }
+  // Preserved across redirects and retries of an internal announce.
+  void setTrackerProxy(bool enabled) { trackerProxy_ = enabled; }
+  bool usesTrackerProxy() const { return trackerProxy_; }
+  const char* uriForLog() const
+  {
+    return trackerProxy_ ? "[tracker]" : uri_.c_str();
+  }
+  const char* currentUriForLog() const
+  {
+    return trackerProxy_ ? "[tracker]" : currentUri_.c_str();
+  }
   // Returns URI passed by setUri()
   const std::string& getUri() const { return uri_; }
   const std::string& getCurrentUri() const { return currentUri_; }

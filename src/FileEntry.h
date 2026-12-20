@@ -94,6 +94,7 @@ private:
 
   bool requested_;
   bool uniqueProtocol_;
+  bool trackerProxy_ = false;
 
   void storePool(const std::shared_ptr<Request>& request);
 
@@ -253,6 +254,8 @@ public:
   bool removeUri(const std::string& uri);
 
   bool emptyRequestUri() const;
+
+  void setTrackerProxy(bool enabled) { trackerProxy_ = enabled; }
 
   void setUniqueProtocol(bool f) { uniqueProtocol_ = f; }
 

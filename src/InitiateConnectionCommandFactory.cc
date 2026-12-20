@@ -44,6 +44,9 @@
 #include "prefs.h"
 #include "SocketCore.h"
 #include "SocketRecvBuffer.h"
+#ifdef ENABLE_BITTORRENT
+#  include "TrackerHttpConnectCommand.h"
+#endif
 
 namespace aria2 {
 
@@ -60,6 +63,12 @@ InitiateConnectionCommandFactory::createInitiateConnectionCommand(
 #endif // ENABLE_SSL
   ) {
 
+#ifdef ENABLE_BITTORRENT
+    if (req->usesTrackerProxy()) {
+      return make_unique<TrackerHttpConnectCommand>(cuid, req, fileEntry,
+                                                    requestGroup, e);
+    }
+#endif
     if (requestGroup->getOption()->getAsBool(PREF_ENABLE_HTTP_KEEP_ALIVE)) {
       req->setKeepAliveHint(true);
     }
@@ -69,6 +78,9 @@ InitiateConnectionCommandFactory::createInitiateConnectionCommand(
 
     return make_unique<HttpInitiateConnectionCommand>(cuid, req, fileEntry,
                                                       requestGroup, e);
+  }
+  else if (req->usesTrackerProxy()) {
+    throw DL_ABORT_EX("Unsupported SOCKS5 tracker redirect protocol");
   }
   else if (req->getProtocol() == "ftp"
 #ifdef HAVE_LIBSSH2

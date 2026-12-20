@@ -507,6 +507,11 @@ extern PrefPtr PREF_DHT_MESSAGE_TIMEOUT;
 extern PrefPtr PREF_ON_BT_DOWNLOAD_COMPLETE;
 // values: string
 extern PrefPtr PREF_BT_TRACKER;
+extern PrefPtr PREF_BT_TRACKER_PROXY;
+extern PrefPtr PREF_BT_TRACKER_PROXY_USER;
+extern PrefPtr PREF_BT_TRACKER_PROXY_PASSWD;
+extern PrefPtr PREF_BT_TRACKER_PROXY_REMOTE_DNS;
+extern PrefPtr PREF_BT_TRACKER_PROXY_UDP;
 // values: string
 extern PrefPtr PREF_BT_EXCLUDE_TRACKER;
 // values: true | false

@@ -65,6 +65,7 @@
 #include "fmt.h"
 #include "UDPTrackerRequest.h"
 #include "UDPTrackerClient.h"
+#include "UDPTrackerProxyCommand.h"
 #include "BtRegistry.h"
 #include "NameResolveCommand.h"
 
@@ -123,23 +124,25 @@ bool HTTPAnnRequest::processResponse(
     return true;
   }
   catch (RecoverableException& e) {
-    const auto& dctx = rg_->getDownloadContext();
-    const auto& fe = dctx->getFirstFileEntry();
-    auto uris = fe->getUris();
-
-    A2_LOG_ERROR_EX(fmt("GID#%s - Tracker request %s failed",
-                        GroupId::toHex(rg_->getGID()).c_str(), uris[0].c_str()),
+    A2_LOG_ERROR_EX(fmt("GID#%s - Tracker response failed",
+                        GroupId::toHex(rg_->getGID()).c_str()),
                     e);
     return false;
   }
 }
 
-UDPAnnRequest::UDPAnnRequest(const std::shared_ptr<UDPTrackerRequest>& req)
-    : req_(req)
+UDPAnnRequest::UDPAnnRequest(const std::shared_ptr<UDPTrackerRequest>& req,
+                             const std::shared_ptr<Option>& proxyOption)
+    : req_(req), proxyOption_(proxyOption)
 {
 }
 
-UDPAnnRequest::~UDPAnnRequest() = default;
+UDPAnnRequest::~UDPAnnRequest()
+{
+  if (req_) {
+    req_->user_data = nullptr;
+  }
+}
 
 bool UDPAnnRequest::stopped() const
 {
@@ -163,7 +166,14 @@ void UDPAnnRequest::stop(DownloadEngine* e)
 bool UDPAnnRequest::issue(DownloadEngine* e)
 {
   if (req_) {
-    e->addCommand(make_unique<NameResolveCommand>(e->newCUID(), e, req_));
+    if (proxyOption_) {
+      e->addCommand(make_unique<UDPTrackerProxyCommand>(
+          e->newCUID(), e, req_, proxyOption_));
+    }
+    else {
+      A2_LOG_INFO("UDP tracker via direct connection");
+      e->addCommand(make_unique<NameResolveCommand>(e->newCUID(), e, req_));
+    }
     e->setNoWait(true);
     return true;
   }
@@ -302,19 +312,26 @@ TrackerWatcherCommand::createAnnounce(DownloadEngine* e)
     uri_split_result res;
     memset(&res, 0, sizeof(res));
     if (uri_split(&res, uri.c_str()) == 0) {
-      // Without UDP tracker support, send it to normal tracker flow
-      // and make it fail.
       std::unique_ptr<AnnRequest> treq;
-      if (udpTrackerClient_ &&
-          uri::getFieldString(res, USR_SCHEME, uri.c_str()) == "udp") {
-        uint16_t localPort;
-        localPort = e->getBtRegistry()->getTcpPort();
-        treq =
-            createUDPAnnRequest(uri::getFieldString(res, USR_HOST, uri.c_str()),
-                                res.port, localPort);
+      if (uri::getFieldString(res, USR_SCHEME, uri.c_str()) == "udp") {
+        const bool proxyUDP = !getOption()->blank(PREF_BT_TRACKER_PROXY) &&
+                              getOption()->getAsBool(PREF_BT_TRACKER_PROXY_UDP);
+        // Only direct UDP needs DHT's shared socket and tracker client.
+        if ((!proxyUDP && !udpTrackerClient_) || !res.port) {
+          A2_LOG_INFO("UDP tracker unavailable (no transport or port)");
+          btAnnounce_->announceFailure();
+          continue;
+        }
+        treq = createUDPAnnRequest(
+            uri::getFieldString(res, USR_HOST, uri.c_str()), res.port,
+            e->getBtRegistry()->getTcpPort(), proxyUDP);
       }
       else {
-        treq = createHTTPAnnRequest(btAnnounce_->getAnnounceUrl());
+        treq = createHTTPAnnRequest(uri);
+      }
+      if (!treq) {
+        btAnnounce_->announceFailure();
+        continue;
       }
       btAnnounce_->announceStart(); // inside it, trackers++.
       return treq;
@@ -331,12 +348,16 @@ TrackerWatcherCommand::createAnnounce(DownloadEngine* e)
 
 std::unique_ptr<AnnRequest>
 TrackerWatcherCommand::createUDPAnnRequest(const std::string& host,
-                                           uint16_t port, uint16_t localPort)
+                                           uint16_t port, uint16_t localPort,
+                                           bool useProxy)
 {
   auto req = btAnnounce_->createUDPTrackerRequest(host, port, localPort);
+  if (!req) {
+    return nullptr;
+  }
   req->user_data = this;
 
-  return make_unique<UDPAnnRequest>(std::move(req));
+  return make_unique<UDPAnnRequest>(req, useProxy ? getOption() : nullptr);
 }
 
 namespace {
@@ -388,6 +409,13 @@ TrackerWatcherCommand::createHTTPAnnRequest(const std::string& uri)
   auto dctx = std::make_shared<DownloadContext>(
       option->getAsInt(PREF_PIECE_LENGTH), 0, "[tracker.announce]");
   dctx->getFileEntries().front()->setUris(uris);
+  if (!option->blank(PREF_BT_TRACKER_PROXY)) {
+    dctx->getFirstFileEntry()->setTrackerProxy(true);
+    // The tunnel takes precedence over global and environment HTTP proxies.
+    option->put(PREF_HTTP_PROXY, "");
+    option->put(PREF_HTTPS_PROXY, "");
+    option->put(PREF_ALL_PROXY, "");
+  }
   rg->setDownloadContext(dctx);
   auto dwf = std::make_shared<ByteArrayDiskWriterFactory>();
   rg->setDiskWriterFactory(dwf);
