@@ -1015,11 +1015,15 @@ bool SocketCore::tlsHandshake(TLSContext* tlsctx, const std::string& hostname)
     }
 
     if (rv == TLS_ERR_ERROR) {
-      // Damn those error.
-      throw DL_ABORT_EX(fmt("SSL/TLS handshake failure: %s",
-                            handshakeError.empty()
-                                ? tlsSession_->getLastErrorString().c_str()
-                                : handshakeError.c_str()));
+      auto message =
+          fmt("SSL/TLS handshake failure: %s",
+              handshakeError.empty() ? tlsSession_->getLastErrorString().c_str()
+                                     : handshakeError.c_str());
+      // 仅出站下载可以重试，入站 RPC 连接仍按原流程结束。
+      if (tlsctx->getSide() == TLS_CLIENT) {
+        throw DL_RETRY_EX(message);
+      }
+      throw DL_ABORT_EX(message);
     }
 
     // Some implementation passed back an invalid result.

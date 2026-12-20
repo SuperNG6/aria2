@@ -61,9 +61,22 @@
     "                              --max-connection-per-server option. See also the\n" \
     "                              --min-split-size option.")
 #define TEXT_RETRY_WAIT                                                 \
-  _(" --retry-wait=SEC             Set the seconds to wait between retries. \n" \
-    "                              With SEC > 0, aria2 will retry download when the\n" \
-    "                              HTTP server returns 503 response.")
+  _(" --retry-wait=SEC             Wait SEC seconds between HTTP retries.\n" \
+    "                              A positive value enables retries for 408, 429,\n" \
+    "                              502, 503, 507, 520, 521 and --retry-on-* options.")
+#define TEXT_RETRY_ON_400                                               \
+  _(" --retry-on-400[=true|false]  Retry HTTP 400 Bad Request when\n" \
+    "                              --retry-wait is greater than 0.")
+#define TEXT_RETRY_ON_403                                               \
+  _(" --retry-on-403[=true|false]  Retry HTTP 403 Forbidden when\n" \
+    "                              --retry-wait is greater than 0.")
+#define TEXT_RETRY_ON_406                                               \
+  _(" --retry-on-406[=true|false]  Retry HTTP 406 Not Acceptable when\n" \
+    "                              --retry-wait is greater than 0.")
+#define TEXT_RETRY_ON_UNKNOWN                                           \
+  _(" --retry-on-unknown[=true|false] Retry otherwise unhandled HTTP errors,\n" \
+    "                              including 400, 403 and 406, when --retry-wait\n" \
+    "                              is greater than 0.")
 #define TEXT_TIMEOUT                                            \
   _(" -t, --timeout=SEC            Set timeout in seconds.")
 #define TEXT_MAX_TRIES                                                  \
@@ -113,7 +126,7 @@
   _(" -p, --ftp-pasv[=true|false]  Use the passive mode in FTP. If false is given,\n" \
     "                              the active mode will be used.")
 #define TEXT_LOWEST_SPEED_LIMIT                                         \
-  _(" --lowest-speed-limit=SPEED   Close connection if download speed is lower than\n" \
+  _(" --lowest-speed-limit=SPEED   Retry if download speed is lower than\n" \
     "                              or equal to this value(bytes per sec).\n" \
     "                              0 means aria2 does not have a lowest speed limit.\n" \
     "                              You can append K or M(1K = 1024, 1M = 1024K).\n" \
@@ -539,9 +552,12 @@
 #define TEXT_USE_HEAD                                                   \
   _(" --use-head[=true|false]      Use HEAD method for the first request to the HTTP\n" \
     "                              server.")
+#define TEXT_HTTP_WANT_DIGEST                                           \
+  _(" --http-want-digest[=true|false] Ask for a response digest by sending\n" \
+    "                              the Want-Digest HTTP header.")
 #define TEXT_NO_WANT_DIGEST_HEADER                                      \
-  _(" --no-want-digest-header[=true|false] Whether to disable Want-Digest header \n" \
-    "                              when doing requests.")
+  _(" --no-want-digest-header[=true|false] Suppress the generated Want-Digest\n" \
+    "                              header even if --http-want-digest is enabled.")
 #define TEXT_CONTENT_DISPOSITION_DEFAULT_UTF8                          \
   _(" --content-disposition-default-utf8[=true|false] Handle quoted string in\n" \
     "                              Content-Disposition header as UTF-8 instead of\n" \

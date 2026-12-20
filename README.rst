@@ -26,6 +26,22 @@ See the `aria2 Online Manual
 translation <https://aria2.github.io/manual/pt/html/>`_) to learn
 how to use aria2.
 
+Download options in this fork
+-----------------------------
+
+The download changes are adapted from the
+`Aria2-Pro-Core patches <https://github.com/antman666/Aria2-Pro-Core/tree/0b43796d97b6e9d01ce173646460d475a29a3f55/patch>`_
+by P3TERX, myfreeer and contributors. The existing connection and piece
+size defaults are unchanged. To allow up to 24 connections to one server
+and retry temporary HTTP failures after five seconds::
+
+    aria2c -x24 -s24 --retry-wait=5 --max-tries=3 https://example.org/file
+
+Automatic ``Want-Digest`` requests are off by default. Use
+``--http-want-digest=true`` to enable them. See the
+`fork manual <doc/manual-src/en/aria2c.rst>`_ for the individual HTTP
+retry switches and the 1 KiB minimum split size and piece length.
+
 Features
 --------
 
@@ -252,6 +268,11 @@ To build statically linked aria2, use ``ARIA2_STATIC=yes``
 command-line option::
 
     $ ./configure ARIA2_STATIC=yes
+
+To use mimalloc, install its development library and configure with
+``--with-mimalloc``. Select at most one of ``--with-mimalloc``,
+``--with-jemalloc`` and ``--with-tcmalloc``. The system allocator remains
+the default.
 
 After configuration is done, run ``make`` to compile the program::
 

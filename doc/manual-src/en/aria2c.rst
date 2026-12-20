@@ -173,8 +173,9 @@ HTTP/FTP/SFTP Options
 
 .. option:: --lowest-speed-limit=<SPEED>
 
-  Close connection if download speed is lower than or equal to this
-  value(bytes per sec).
+  Retry the download if the speed stays at or below this value in bytes
+  per second after the startup period. Retries count toward
+  :option:`--max-tries <-m>`.
   ``0`` means aria2 does not have a lowest speed limit.
   You can append ``K`` or ``M`` (1K = 1024, 1M = 1024K).
   This option does not affect BitTorrent downloads.
@@ -183,6 +184,8 @@ HTTP/FTP/SFTP Options
 .. option:: -x, --max-connection-per-server=<NUM>
 
   The maximum number of connections to one server for each download.
+  Values above 16 are supported. The actual number also depends on
+  :option:`--split <-s>` and :option:`--min-split-size <-k>`.
   Default: ``1``
 
 .. option:: --max-file-not-found=<NUM>
@@ -198,8 +201,10 @@ HTTP/FTP/SFTP Options
 
 .. option:: -m, --max-tries=<N>
 
-  Set number of tries. ``0`` means unlimited.
-  See also :option:`--retry-wait`.
+  Set the number of tries, including the first attempt. ``0`` means
+  unlimited. A closed connection during a send or a failed client TLS
+  handshake can also trigger a retry. TLS verification settings apply
+  to every attempt. See also :option:`--retry-wait`.
   Default: ``5``
 
 .. option:: -k, --min-split-size=<SIZE>
@@ -210,7 +215,7 @@ HTTP/FTP/SFTP Options
   using 2 sources(if :option:`--split <-s>` >= 2, of course).  If SIZE is 15M,
   since 2*15M > 20MiB, aria2 does not split file and download it using
   1 source.  You can append ``K`` or ``M`` (1K = 1024, 1M = 1024K).
-  Possible Values: ``1M`` -``1024M`` Default: ``20M``
+  Possible Values: ``1K`` - ``1024M`` Default: ``20M``
 
 
 .. option:: --netrc-path=<FILE>
@@ -289,9 +294,33 @@ HTTP/FTP/SFTP Options
 
 .. option:: --retry-wait=<SEC>
 
-  Set the seconds to wait between retries. When ``SEC > 0``, aria2 will
-  retry downloads when the HTTP server returns a 503 response. Default:
-  ``0``
+  Set the delay in seconds before retrying HTTP errors. A positive value
+  enables retries for HTTP 408, 429, 502, 503, 507, 520 and 521. HTTP 504
+  is retried even when the delay is zero. :option:`--max-tries <-m>`
+  limits the number of attempts. Default: ``0``
+
+.. option:: --retry-on-400 [true|false]
+
+  Retry HTTP 400 (Bad Request) when :option:`--retry-wait` is positive.
+  Default: ``false``
+
+.. option:: --retry-on-403 [true|false]
+
+  Retry HTTP 403 (Forbidden) when :option:`--retry-wait` is positive.
+  Default: ``false``
+
+.. option:: --retry-on-406 [true|false]
+
+  Retry HTTP 406 (Not Acceptable) when :option:`--retry-wait` is positive.
+  Default: ``false``
+
+.. option:: --retry-on-unknown [true|false]
+
+  Retry otherwise unhandled HTTP errors (status 400 or higher) when
+  :option:`--retry-wait` is positive. This includes 400, 403 and 406 even
+  if their individual options are off. HTTP 401 keeps its authentication
+  handling and HTTP 404 follows :option:`--max-file-not-found`.
+  Default: ``false``
 
 .. option:: --server-stat-of=<FILE>
 
@@ -557,9 +586,17 @@ HTTP Specific Options
   Use HEAD method for the first request to the HTTP server.
   Default: ``false``
 
+.. option:: --http-want-digest [true|false]
+
+  Send a generated ``Want-Digest`` header to request a response digest.
+  The advertised algorithms depend on the build. A ``Want-Digest``
+  header supplied with :option:`--header` takes precedence.
+  Default: ``false``
+
 .. option:: --no-want-digest-header [true|false]
 
-  Whether to disable Want-Digest header when doing requests.
+  Suppress the generated header even if :option:`--http-want-digest`
+  is enabled. This does not remove a user-supplied header.
   Default: ``false``
 
 .. option:: -U, --user-agent=<USER_AGENT>
@@ -1613,7 +1650,8 @@ Advanced Options
   aria2 splits a file. All splits occur at multiple of this
   length. This option will be ignored in BitTorrent downloads.  It
   will be also ignored if Metalink file contains piece hashes.
-  Default: ``1M``
+  Smaller pieces increase the memory needed to track a large download.
+  Possible Values: ``1K`` - ``1024M`` Default: ``1M``
 
   .. note::
 
@@ -2237,6 +2275,7 @@ of URIs. These optional lines must start with white space(s).
   * :option:`http-proxy-passwd <--http-proxy-passwd>`
   * :option:`http-proxy-user <--http-proxy-user>`
   * :option:`http-user <--http-user>`
+  * :option:`http-want-digest <--http-want-digest>`
   * :option:`https-proxy <--https-proxy>`
   * :option:`https-proxy-passwd <--https-proxy-passwd>`
   * :option:`https-proxy-user <--https-proxy-user>`
@@ -2260,6 +2299,7 @@ of URIs. These optional lines must start with white space(s).
   * :option:`no-file-allocation-limit <--no-file-allocation-limit>`
   * :option:`no-netrc <-n>`
   * :option:`no-proxy <--no-proxy>`
+  * :option:`no-want-digest-header <--no-want-digest-header>`
   * :option:`out <-o>`
   * :option:`parameterized-uri <-P>`
   * :option:`pause <--pause>`
@@ -2270,6 +2310,10 @@ of URIs. These optional lines must start with white space(s).
   * :option:`referer <--referer>`
   * :option:`remote-time <-R>`
   * :option:`remove-control-file <--remove-control-file>`
+  * :option:`retry-on-400 <--retry-on-400>`
+  * :option:`retry-on-403 <--retry-on-403>`
+  * :option:`retry-on-406 <--retry-on-406>`
+  * :option:`retry-on-unknown <--retry-on-unknown>`
   * :option:`retry-wait <--retry-wait>`
   * :option:`reuse-uri <--reuse-uri>`
   * :option:`rpc-save-upload-metadata <--rpc-save-upload-metadata>`

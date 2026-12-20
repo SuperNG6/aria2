@@ -66,6 +66,7 @@ ARIA2_ARG_WITHOUT([libcares])
 ARIA2_ARG_WITHOUT([libz])
 ARIA2_ARG_WITH([tcmalloc])
 ARIA2_ARG_WITH([jemalloc])
+ARIA2_ARG_WITH([mimalloc])
 ARIA2_ARG_WITHOUT([libssh2])
 
 ARIA2_ARG_DISABLE([ssl])
@@ -790,14 +791,12 @@ AC_CHECK_FUNCS([__argz_count \
                 utime \
                 utimes])
 
-dnl Put tcmalloc/jemalloc checks after the posix_memalign check.
-dnl These libraries may implement posix_memalign, while the usual CRT may not
-dnl (e.g. mingw). Since we aren't including the corresponding library headers
-dnl this will lead to undefined posix_memalign() errors when compiling
-if test "x$with_tcmalloc_requested" = "xyes" &&
-   test "x$with_jemalloc_requested" = "xyes"; then
-  AC_MSG_FAILURE([Cannot use both, tcmalloc and jemalloc!])
-fi
+dnl 分配器可能自带 posix_memalign，需要在系统函数检测之后再检查，且只能选一个。
+case "$with_tcmalloc:$with_jemalloc:$with_mimalloc" in
+  yes:yes:*|yes:*:yes|*:yes:yes)
+    AC_MSG_FAILURE([Choose only one of tcmalloc, jemalloc and mimalloc.])
+    ;;
+esac
 
 have_tcmalloc=no
 if test "x$with_tcmalloc" = "xyes"; then
@@ -838,6 +837,18 @@ if test "x$with_jemalloc" = "xyes"; then
       fi
     fi
   fi
+fi
+
+have_mimalloc=no
+if test "x$with_mimalloc" = "xyes"; then
+  dnl 发行版可能不提供 .pc 文件，回退时检测 mimalloc 专有符号，避免误匹配 libc。
+  PKG_CHECK_MODULES([MIMALLOC], [mimalloc], [have_mimalloc=yes], [
+    AC_CHECK_LIB([mimalloc], [mi_malloc], [
+      have_mimalloc=yes
+      MIMALLOC_CFLAGS=
+      MIMALLOC_LIBS="-lmimalloc"
+    ], [ARIA2_DEP_NOT_MET([mimalloc])])
+  ])
 fi
 
 have_epoll=no
@@ -1107,6 +1118,7 @@ Zlib:           $have_zlib (CFLAGS='$ZLIB_CFLAGS' LIBS='$ZLIB_LIBS')
 Libssh2:        $have_libssh2 (CFLAGS='$LIBSSH2_CFLAGS' LIBS='$LIBSSH2_LIBS')
 Tcmalloc:       $have_tcmalloc (CFLAGS='$TCMALLOC_CFLAGS' LIBS='$TCMALLOC_LIBS')
 Jemalloc:       $have_jemalloc (CFLAGS='$JEMALLOC_CFLAGS' LIBS='$JEMALLOC_LIBS')
+Mimalloc:       $have_mimalloc (CFLAGS='$MIMALLOC_CFLAGS' LIBS='$MIMALLOC_LIBS')
 Epoll:          $have_epoll
 Bittorrent:     $enable_bittorrent
 Metalink:       $enable_metalink
