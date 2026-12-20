@@ -20,7 +20,7 @@ source_tree() {
 build_dependency() {
   local src=$1
   shift
-  cmake -S "$src" -B "$src/build-release" "${toolchain[@]}" \
+  cmake -Wno-deprecated -S "$src" -B "$src/build-release" "${toolchain[@]}" \
     -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib \
     -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF "$@"
   cmake --build "$src/build-release" -j "$jobs"
@@ -29,16 +29,20 @@ build_dependency() {
 
 case "$TARGET" in
   linux-*)
+    if [[ $arch == armv7 ]]; then arch=armhf; fi
     export DEBIAN_FRONTEND=noninteractive
     if [[ $arch != amd64 ]]; then dpkg --add-architecture "$arch"; fi
     apt-get update
     apt-get install -y --no-install-recommends dpkg-dev file
     host=$(dpkg-architecture -a"$arch" -qDEB_HOST_GNU_TYPE)
-    apt-get install -y --no-install-recommends build-essential "g++-$host" \
+    compiler=g++-$host
+    if [[ $arch == amd64 ]]; then compiler=g++; fi
+    apt-get install -y --no-install-recommends build-essential "$compiler" \
       autoconf automake libtool autopoint gettext pkg-config ca-certificates \
+      "libgpg-error-dev:$arch" "libzstd-dev:$arch" \
       python3 openssl "libssl-dev:$arch" "libc-ares-dev:$arch" "zlib1g-dev:$arch" \
       "libexpat1-dev:$arch" "libsqlite3-dev:$arch" "libssh2-1-dev:$arch"
-    export PKG_CONFIG_LIBDIR="/usr/lib/$host/pkgconfig"
+    export PKG_CONFIG_LIBDIR="/usr/lib/$(dpkg-architecture -a"$arch" -qDEB_HOST_MULTIARCH)/pkgconfig"
     export ARIA2_STATIC=yes
     strip_tool=$host-strip
     args+=(--build=x86_64-linux-gnu --host="$host" --with-openssl --with-libexpat
@@ -76,8 +80,8 @@ case "$TARGET" in
       args+=(--with-wintls --without-openssl --without-libgmp)
       # zlib 1.3.2
       source_tree madler/zlib da607da739fa6047df13e66a2af6b8bec7c2a498 zlib-src
-      build_dependency zlib-src -DZLIB_BUILD_EXAMPLES=OFF
-      export ZLIB_CFLAGS="-I$prefix/include" ZLIB_LIBS="$prefix/lib/libz.a"
+      build_dependency zlib-src -DZLIB_BUILD_EXAMPLES=OFF -DZLIB_BUILD_SHARED=OFF
+      export ZLIB_CFLAGS="-I$prefix/include" ZLIB_LIBS="$prefix/lib/libzs.a"
     else
       case "$arch" in
         arm64) host=aarch64-linux-android; abi=arm64-v8a; ssl=android-arm64 ;;
@@ -92,8 +96,8 @@ case "$TARGET" in
        unset CPPFLAGS LDFLAGS CFLAGS CXXFLAGS
        ./Configure "$ssl" -D__ANDROID_API__=29 no-shared no-tests no-module \
          --prefix="$prefix" --libdir=lib
-       make -j"$jobs" build_libs
-       make install_dev)
+       make -s -j"$jobs" build_libs
+       make -s install_dev)
       export CC=${host}29-clang CXX=${host}29-clang++ AR=llvm-ar RANLIB=llvm-ranlib
       export STRIP=llvm-strip LDFLAGS="$LDFLAGS -static-libstdc++ -pie"
       export ZLIB_CFLAGS="-I$prefix/include" ZLIB_LIBS="-lz"
@@ -117,14 +121,21 @@ autoreconf -fi
 mkdir build
 cd build
 ../configure "${args[@]}"
-make -j"$jobs"
+make -j"$jobs" V=0
 "$strip_tool" "src/$binary"
 file "src/$binary"
+if [[ $TARGET == linux-* ]]; then
+  if readelf -d src/aria2c | grep NEEDED; then exit 1; fi
+elif [[ $TARGET == android-* ]]; then
+  llvm-readelf -d src/aria2c | grep NEEDED
+elif [[ $TARGET == windows-* ]]; then
+  "$host-objdump" -p src/aria2c.exe | grep 'DLL Name'
+fi
 if [[ $TARGET == linux-amd64 ]]; then
   src/aria2c --no-conf --version
   ARIA2C="$PWD/src/aria2c" python3 -B ../test/tracker_proxy_test.py
 elif [[ $TARGET == macos-* ]]; then
-  lipo -verify_arch "$arch" src/aria2c
+  lipo src/aria2c -verify_arch "$arch"
   otool -L src/aria2c
   codesign --force --sign - src/aria2c
   if [[ $arch == "$(uname -m)" ]]; then src/aria2c --no-conf --version; fi
@@ -132,6 +143,22 @@ fi
 cd ..
 mkdir dist package
 cp "build/src/$binary" COPYING LICENSE.OpenSSL package/
+case "$TARGET" in
+  linux-*)
+    for dep in libgpg-error-dev libzstd-dev libssl-dev libc-ares-dev zlib1g-dev libexpat1-dev libsqlite3-dev libssh2-1-dev libc6-dev; do
+      cp "/usr/share/doc/$dep/copyright" "package/LICENSE.$dep"
+    done
+    ;;
+  android-*|windows-*)
+    cp cares-src/LICENSE.md package/LICENSE.c-ares
+    cp expat-src/expat/COPYING package/LICENSE.expat
+    if [[ $TARGET == android-* ]]; then
+      cp ssl-src/LICENSE.txt package/LICENSE.openssl-library
+    else
+      cp zlib-src/LICENSE package/LICENSE.zlib
+    fi
+    ;;
+esac
 sed -n '/^\.\. option:: --bt-tracker-proxy=/,/^\.\. option:: --bt-tracker-timeout=/p' \
   doc/manual-src/en/aria2c.rst | sed '$d' >package/tracker.txt
 if [[ $TARGET == windows-* ]]; then

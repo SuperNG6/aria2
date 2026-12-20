@@ -2,6 +2,11 @@ name: Release binaries
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Optional release tag, e.g. v1.37.0-superng6.1. Leave blank for build only.'
+        required: false
+        type: string
   push:
     tags: ['v*-superng6.*']
 
@@ -52,7 +57,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' || (github.ref == 'refs/heads/master' && inputs.version != '')
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -66,10 +71,41 @@ jobs:
       - name: Publish complete release
         working-directory: dist
         env:
+          VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum aria2-* > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --title "aria2 $GITHUB_REF_NAME" \
-            --notes "Tracker-only SOCKS5 for HTTP, HTTPS and UDP. Peer connections remain direct. See the included tracker.txt for settings. Android requires API 29 or newer. macOS requires macOS 12 or newer. Binaries are unsigned. Verify downloads with SHA256SUMS." \
-            aria2-* SHA256SUMS
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            VERSION=$GITHUB_REF_NAME
+            flags=(--verify-tag)
+          else
+            [[ $VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+-superng6\.[0-9]+$ ]]
+            flags=(--target "$GITHUB_SHA")
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION" >/dev/null; then
+              echo "Tag already exists: $VERSION"
+              exit 1
+            fi
+          fi
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          基于 aria2 1.37.0，新增仅用于 BitTorrent Tracker 的 SOCKS5 代理，支持 HTTP、HTTPS 和 UDP。Peer 仍直连。
+
+          ```ini
+          bt-tracker-proxy=socks5://127.0.0.1:7890
+          bt-tracker-proxy-remote-dns=true
+          bt-tracker-proxy-udp=true
+          ```
+
+          代理默认关闭。启用后代理失败不会自动回退直连。完整配置见压缩包内的 `tracker.txt`。
+
+          | 平台 | 架构 | 说明 |
+          | --- | --- | --- |
+          | Linux | amd64、i386、arm64、armv7、riscv64 | 静态链接，包含 SFTP |
+          | Windows | x86_64、i686 | WinTLS |
+          | macOS 12+ | Apple Silicon、Intel | AppleTLS，无异步 DNS |
+          | Android 10+ | arm64、armv7、x86_64、x86 | 命令行程序，HTTPS 可用 `--ca-certificate` 指定 CA 文件 |
+
+          Windows 和 macOS 版本未经开发者证书签名。下载后可用 `SHA256SUMS` 校验压缩包。
+          NOTES
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" \
+            "${flags[@]}" --title "aria2 $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" aria2-* SHA256SUMS
