@@ -5,7 +5,7 @@ arch=${TARGET#*-}
 jobs=4
 args=(--disable-nls --without-gnutls --without-libgcrypt --without-libnettle)
 binary=aria2c
-strip_tool=strip
+strip_tool="strip"
 export CXXFLAGS="-O2 -g0"
 export CFLAGS="-O2 -g0"
 
@@ -42,7 +42,8 @@ case "$TARGET" in
       "libgpg-error-dev:$arch" "libzstd-dev:$arch" \
       python3 openssl "libssl-dev:$arch" "libc-ares-dev:$arch" "zlib1g-dev:$arch" \
       "libexpat1-dev:$arch" "libsqlite3-dev:$arch" "libssh2-1-dev:$arch"
-    export PKG_CONFIG_LIBDIR="/usr/lib/$(dpkg-architecture -a"$arch" -qDEB_HOST_MULTIARCH)/pkgconfig"
+    multiarch=$(dpkg-architecture -a"$arch" -qDEB_HOST_MULTIARCH)
+    export PKG_CONFIG_LIBDIR="/usr/lib/$multiarch/pkgconfig"
     export ARIA2_STATIC=yes
     strip_tool=$host-strip
     args+=(--build=x86_64-linux-gnu --host="$host" --with-openssl --with-libexpat
@@ -51,11 +52,13 @@ case "$TARGET" in
     ;;
   macos-*)
     brew install autoconf automake libtool gettext pkgconf
-    export PATH="$(brew --prefix gettext)/bin:$PATH"
+    gettext_prefix=$(brew --prefix gettext)
+    sdk=$(xcrun --show-sdk-path)
+    export PATH="$gettext_prefix/bin:$PATH"
     export MACOSX_DEPLOYMENT_TARGET=12.0
     export CC="clang -arch $arch" CXX="clang++ -arch $arch"
-    export PKG_CONFIG_LIBDIR="$(xcrun --show-sdk-path)/usr/lib/pkgconfig"
-    export LIBXML2_CFLAGS="-I$(xcrun --show-sdk-path)/usr/include/libxml2"
+    export PKG_CONFIG_LIBDIR="$sdk/usr/lib/pkgconfig"
+    export LIBXML2_CFLAGS="-I$sdk/usr/include/libxml2"
     export LIBXML2_LIBS="-lxml2" ZLIB_LIBS="-lz" ZLIB_CFLAGS="-I/usr/include"
     export SQLITE3_LIBS="-lsqlite3" SQLITE3_CFLAGS="-I/usr/include"
     args+=(--build=aarch64-apple-darwin --host="$arch-apple-darwin"
@@ -133,6 +136,7 @@ elif [[ $TARGET == windows-* ]]; then
 fi
 if [[ $TARGET == linux-amd64 ]]; then
   src/aria2c --no-conf --version
+  ARIA2C="$PWD/src/aria2c" python3 -B ../test/download_options_test.py
   ARIA2C="$PWD/src/aria2c" python3 -B ../test/tracker_proxy_test.py
 elif [[ $TARGET == macos-* ]]; then
   lipo src/aria2c -verify_arch "$arch"
