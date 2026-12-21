@@ -30,18 +30,7 @@ build_dependency() {
 case "$TARGET" in
   linux-*)
     if [[ $arch == armv7 ]]; then arch=armhf; fi
-    export DEBIAN_FRONTEND=noninteractive
-    if [[ $arch != amd64 ]]; then dpkg --add-architecture "$arch"; fi
-    apt-get update
-    apt-get install -y --no-install-recommends dpkg-dev file
-    host=$(dpkg-architecture -a"$arch" -qDEB_HOST_GNU_TYPE)
-    compiler=g++-$host
-    if [[ $arch == amd64 ]]; then compiler=g++; fi
-    apt-get install -y --no-install-recommends build-essential "$compiler" \
-      autoconf automake libtool autopoint gettext pkg-config ca-certificates \
-      "libgpg-error-dev:$arch" "libzstd-dev:$arch" \
-      python3 openssl "libssl-dev:$arch" "libc-ares-dev:$arch" "zlib1g-dev:$arch" \
-      "libexpat1-dev:$arch" "libsqlite3-dev:$arch" "libssh2-1-dev:$arch"
+    source .github/linux/setup.sh
     multiarch=$(dpkg-architecture -a"$arch" -qDEB_HOST_MULTIARCH)
     export PKG_CONFIG_LIBDIR="/usr/lib/$multiarch/pkgconfig"
     export ARIA2_STATIC=yes
@@ -124,24 +113,19 @@ autoreconf -fi
 mkdir build
 cd build
 ../configure "${args[@]}"
-make -j"$jobs" V=0
+if [[ $TARGET == linux-* ]]; then
+  make -j"$jobs" V=0 LDFLAGS="-Wl,-Map=$PWD/aria2c.map"
+else
+  make -j"$jobs" V=0
+fi
 "$strip_tool" "src/$binary"
 file "src/$binary"
-if [[ $TARGET == linux-* ]]; then
-  if readelf -d src/aria2c | grep NEEDED; then exit 1; fi
-elif [[ $TARGET == android-* ]]; then
+if [[ $TARGET == android-* ]]; then
   llvm-readelf -d src/aria2c | grep NEEDED
 elif [[ $TARGET == windows-* ]]; then
   "$host-objdump" -p src/aria2c.exe | grep 'DLL Name'
 fi
-if [[ $TARGET == linux-amd64 ]]; then
-  # 模拟没有安装 OpenSSL 插件的目标系统，避免静态版意外依赖构建机。
-  export OPENSSL_MODULES="$PWD/no-openssl-modules"
-  src/aria2c --no-conf --version
-  ARIA2C="$PWD/src/aria2c" python3 -B ../test/bt_file_selection_test.py -v
-  ARIA2C="$PWD/src/aria2c" python3 -B ../test/download_options_test.py
-  ARIA2C="$PWD/src/aria2c" python3 -B ../test/tracker_proxy_test.py
-elif [[ $TARGET == macos-* ]]; then
+if [[ $TARGET == macos-* ]]; then
   lipo src/aria2c -verify_arch "$arch"
   otool -L src/aria2c
   codesign --force --sign - src/aria2c
@@ -150,8 +134,11 @@ fi
 cd ..
 mkdir dist package
 cp "build/src/$binary" COPYING LICENSE.OpenSSL package/
+cp deps/wslay/COPYING package/LICENSE.wslay
+python3 -B .github/release_info.py manifest "build/src/$binary"
 case "$TARGET" in
   linux-*)
+    ccache --show-stats
     for dep in libgpg-error-dev libzstd-dev libssl-dev libc-ares-dev zlib1g-dev libexpat1-dev libsqlite3-dev libssh2-1-dev libc6-dev; do
       cp "/usr/share/doc/$dep/copyright" "package/LICENSE.$dep"
     done

@@ -186,6 +186,12 @@ HTTP 重试与请求头
 `Aria2-Pro-Core 补丁 <https://github.com/antman666/Aria2-Pro-Core/tree/0b43796d97b6e9d01ce173646460d475a29a3f55/patch>`_。
 各平台的构建参数见 `打包脚本 <.github/release.sh>`_。
 
+Linux 版由 GitHub Actions 在 Debian 13 中使用发行版维护的静态库构建。
+每个发布包附带 ``build-info.json``，记录依赖版本和 ``aria2c`` 的 SHA-256。
+Linux 版还记录 Debian 完整修订号、构建镜像和软件包快照。
+每周检查只构建并验证候选版本。具体流程见
+`Linux 静态发布说明 <doc/linux-static-release-prd.zh-CN.md>`_。
+
 Disclaimer
 ----------
 This program comes with no warranty.

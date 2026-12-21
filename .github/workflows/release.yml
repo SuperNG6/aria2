@@ -7,6 +7,8 @@ on:
         description: 'Optional release tag, e.g. v1.37.0-superng6.1. Leave blank for build only.'
         required: false
         type: string
+  schedule:
+    - cron: '23 3 * * 1'
   push:
     tags: ['v*-superng6.*']
 
@@ -14,44 +16,57 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    runs-on: ${{ matrix.runner || 'ubuntu-24.04' }}
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        target:
-          - linux-amd64
-          - linux-i386
-          - linux-arm64
-          - linux-armv7
-          - linux-riscv64
-          - windows-x86_64
-          - windows-i686
-          - android-arm64
-          - android-armv7
-          - android-x86_64
-          - android-x86
-        include:
-          - target: macos-arm64
-            runner: macos-15
-          - target: macos-x86_64
-            runner: macos-15
+  batch:
+    runs-on: ubuntu-24.04
+    outputs:
+      image: ${{ steps.batch.outputs.image }}
+      snapshot: ${{ steps.batch.outputs.snapshot }}
+      matrix: ${{ steps.batch.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Test release checks
+        run: python3 -B .github/test_release.py
+      - id: batch
+        run: bash .github/linux/batch.sh >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: batch
+    runs-on: ${{ matrix.runner || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.batch.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Cache Linux compiler objects
+        if: startsWith(matrix.target, 'linux-')
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-v1-debian13-${{ matrix.target }}-${{ github.sha }}-${{ needs.batch.outputs.snapshot }}
+          restore-keys: |
+            ccache-v1-debian13-${{ matrix.target }}-
       - name: Build and package
         env:
           TARGET: ${{ matrix.target }}
+          DEBIAN_IMAGE: ${{ needs.batch.outputs.image }}
+          DEBIAN_SNAPSHOT: ${{ needs.batch.outputs.snapshot }}
         run: |
           if [[ $TARGET == linux-* ]]; then
-            # AI_ADDRCONFIG ignores loopback-only IPv6 during the proxy tests.
-            docker network create --ipv6 --subnet 172.28.0.0/24 --subnet fd12:3456:789a::/64 aria2-build
-            docker run --rm --network aria2-build -v "$PWD:/src" -w /src -e TARGET debian:trixie bash .github/release.sh
+            bash .github/linux/run.sh
           else
             bash .github/release.sh
           fi
+      - name: Compare Debian packages with the latest release
+        if: startsWith(matrix.target, 'linux-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ matrix.target }}
+        run: python3 -B .github/dependency_report.py >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
           name: aria2-${{ matrix.target }}
@@ -59,23 +74,29 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: github.ref_type == 'tag' || (github.ref == 'refs/heads/master' && inputs.version != '')
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.version != '')
     needs: build
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           pattern: aria2-*
           merge-multiple: true
           path: dist
+      - name: Verify all archives and generate dependency tables
+        run: python3 -B .github/release_info.py notes dist > "$RUNNER_TEMP/dependencies.md"
       - name: Publish complete release
         working-directory: dist
         env:
           VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          test "$(find . -maxdepth 1 -name 'aria2-*' -type f | wc -l)" -eq 13
           sha256sum aria2-* > SHA256SUMS
           if [[ $GITHUB_REF_TYPE == tag ]]; then
             VERSION=$GITHUB_REF_NAME
@@ -90,6 +111,16 @@ jobs:
           fi
           cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
           基于 aria2 1.37.0，包含 [Aria2-Pro-Core 的下载增强功能](https://github.com/antman666/Aria2-Pro-Core/tree/0b43796d97b6e9d01ce173646460d475a29a3f55/patch) 和 BT Tracker 专用 SOCKS5 代理。
+
+          ### 构建与校验
+
+          - Linux 版使用 Debian 13 安全更新源维护的静态库。五种架构都在最小容器中验证 DNS、证书校验、HTTPS、SFTP、GZip、SQLite Cookie 和 XML-RPC。
+          - 修正 OpenSSL 3 的版本显示。例如，`aria2c --version` 现在将 `3.5.0j` 正确显示为 `3.5.10`。
+          - 各平台的压缩包都包含 `build-info.json`，可核对构建提交、依赖版本和程序 SHA-256。下方依赖表来自本次发布包。
+
+          ### BT 文件选择
+
+          多文件种子和磁力链接可设置 `bt-remove-unselected-file-immediately=true`。取消勾选后会删除当前任务创建的未完成文件。默认关闭。请保留 `.aria2.parts` 目录供续传、校验和做种使用。
 
           ### 下载与重试
 
@@ -110,6 +141,10 @@ jobs:
           ```
 
           代理默认关闭。启用后代理失败不会自动回退直连。完整配置见压缩包内的 `tracker.txt`。
+
+          NOTES
+          cat "$RUNNER_TEMP/dependencies.md" >> "$RUNNER_TEMP/notes.md"
+          cat >> "$RUNNER_TEMP/notes.md" <<'NOTES'
 
           ### 二进制下载
 
