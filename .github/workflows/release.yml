@@ -89,7 +89,19 @@ jobs:
             fi
           fi
           cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
-          基于 aria2 1.37.0，新增仅用于 BitTorrent Tracker 的 SOCKS5 代理，支持 HTTP、HTTPS 和 UDP。Peer 仍直连。
+          基于 aria2 1.37.0，包含 [Aria2-Pro-Core 的下载增强功能](https://github.com/antman666/Aria2-Pro-Core/tree/0b43796d97b6e9d01ce173646460d475a29a3f55/patch) 和 BT Tracker 专用 SOCKS5 代理。
+
+          ### 下载与重试
+
+          - `max-connection-per-server` 支持超过 16 的值。`min-split-size` 和 `piece-length` 的下限降至 1 KiB，默认值仍为 20 MiB 和 1 MiB。
+          - 低速、发送时连接关闭或客户端 TLS 握手失败时可重试，次数受 `max-tries` 限制。每次尝试都遵循原有证书校验设置。
+          - `retry-wait` 大于 0 时，HTTP 408、429、502、503、507、520、521 会延迟重试。可按需开启 `retry-on-400`、`retry-on-403`、`retry-on-406` 或 `retry-on-unknown`。这些开关默认关闭，且仅在 `retry-wait` 大于 0 时生效。
+          - **升级提示**　默认不再自动发送 `Want-Digest`。需要时设置 `http-want-digest=true`。已有的 `no-want-digest-header=true` 优先。
+          - Linux 静态版无需系统提供 OpenSSL 的 `legacy.so`。发布包使用系统内存分配器，源码构建可选 `--with-mimalloc`。
+
+          ### Tracker 代理
+
+          支持 HTTP、HTTPS 和 UDP Tracker。Peer 连接仍然直连。以下为 `aria2.conf` 示例。
 
           ```ini
           bt-tracker-proxy=socks5://127.0.0.1:7890
@@ -98,6 +110,8 @@ jobs:
           ```
 
           代理默认关闭。启用后代理失败不会自动回退直连。完整配置见压缩包内的 `tracker.txt`。
+
+          ### 二进制下载
 
           | 平台 | 架构 | 说明 |
           | --- | --- | --- |
