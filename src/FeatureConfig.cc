@@ -214,6 +214,10 @@ std::string usedLibs()
   res += "GnuTLS/" GNUTLS_VERSION " ";
 #endif // HAVE_LIBGNUTLS
 #ifdef HAVE_OPENSSL
+#  ifdef OPENSSL_VERSION_STR
+  // OpenSSL 3 uses numeric patch versions, not the old letter suffix.
+  res += "OpenSSL/" OPENSSL_VERSION_STR " ";
+#  else
   res += fmt("OpenSSL/%ld.%ld.%ld", OPENSSL_VERSION_NUMBER >> 28,
              (OPENSSL_VERSION_NUMBER >> 20) & 0xff,
              (OPENSSL_VERSION_NUMBER >> 12) & 0xff);
@@ -221,7 +225,8 @@ std::string usedLibs()
     res += 'a' + ((OPENSSL_VERSION_NUMBER >> 4) & 0xff) - 1;
   }
   res += " ";
-#endif // HAVE_OPENSSL
+#  endif // OPENSSL_VERSION_STR
+#endif   // HAVE_OPENSSL
 #ifdef HAVE_LIBNETTLE
   // No library version in header files.
   res += "nettle ";

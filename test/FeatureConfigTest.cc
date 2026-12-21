@@ -1,6 +1,9 @@
 #include "FeatureConfig.h"
 
 #include <algorithm>
+#ifdef HAVE_OPENSSL
+#  include <openssl/opensslv.h>
+#endif // HAVE_OPENSSL
 
 #include <cppunit/extensions/HelperMacros.h>
 
@@ -16,12 +19,23 @@ class FeatureConfigTest : public CppUnit::TestFixture {
   CPPUNIT_TEST(testGetDefaultPort);
   CPPUNIT_TEST(testStrSupportedFeature);
   CPPUNIT_TEST(testFeatureSummary);
+#ifdef OPENSSL_VERSION_STR
+  CPPUNIT_TEST(testOpenSSLVersion);
+#endif // OPENSSL_VERSION_STR
   CPPUNIT_TEST_SUITE_END();
 
 public:
   void testGetDefaultPort();
   void testStrSupportedFeature();
   void testFeatureSummary();
+#ifdef OPENSSL_VERSION_STR
+  void testOpenSSLVersion()
+  {
+    CPPUNIT_ASSERT(
+        (usedLibs() + " ").find("OpenSSL/" OPENSSL_VERSION_STR " ") !=
+        std::string::npos);
+  }
+#endif // OPENSSL_VERSION_STR
 };
 
 CPPUNIT_TEST_SUITE_REGISTRATION(FeatureConfigTest);
