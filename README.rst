@@ -1,5 +1,171 @@
-aria2 - The ultra fast download utility
-=======================================
+aria2 · SuperNG6
+=================
+
+这是基于 `aria2/aria2 <https://github.com/aria2/aria2>`_ 的命令行下载工具。
+可以单独为 BT Tracker 设置 SOCKS5 代理，让 Peer 直连传输文件。
+HTTP 下载支持单服务器超过 16 个连接、更小的分片和按状态码重试。
+
+`最新版本 <https://github.com/SuperNG6/aria2/releases/latest>`_ ·
+`历史版本 <https://github.com/SuperNG6/aria2/releases>`_ ·
+`本分支命令手册 <doc/manual-src/en/aria2c.rst>`_ ·
+`源码构建 <#how-to-build>`_
+
+各平台二进制下载
+------------------
+
+点击架构直接下载最新正式版。Linux、macOS 和 Android 使用
+``.tar.gz``，Windows 使用 ``.zip``。
+
+.. list-table::
+   :header-rows: 1
+
+   * - 平台
+     - 下载
+     - 构建说明
+   * - Linux
+     - `amd64 (x86_64) <https://github.com/SuperNG6/aria2/releases/latest/download/aria2-linux-amd64.tar.gz>`__ ·
+       `arm64 (aarch64) <https://github.com/SuperNG6/aria2/releases/latest/download/aria2-linux-arm64.tar.gz>`__ ·
+       `armv7 (armhf) <https://github.com/SuperNG6/aria2/releases/latest/download/aria2-linux-armv7.tar.gz>`__ ·
+       `i386 <https://github.com/SuperNG6/aria2/releases/latest/download/aria2-linux-i386.tar.gz>`__ ·
+       `riscv64 <https://github.com/SuperNG6/aria2/releases/latest/download/aria2-linux-riscv64.tar.gz>`__
+     - 全静态链接，支持 SFTP，无需系统提供 OpenSSL 的 ``legacy.so``
+   * - Windows
+     - `64 位 (x86_64) <https://github.com/SuperNG6/aria2/releases/latest/download/aria2-windows-x86_64.zip>`__ ·
+       `32 位 (i686) <https://github.com/SuperNG6/aria2/releases/latest/download/aria2-windows-i686.zip>`__
+     - 第三方库静态链接，依赖 Windows 系统 DLL，使用 WinTLS
+   * - macOS 12+
+     - `Apple Silicon (arm64) <https://github.com/SuperNG6/aria2/releases/latest/download/aria2-macos-arm64.tar.gz>`__ ·
+       `Intel (x86_64) <https://github.com/SuperNG6/aria2/releases/latest/download/aria2-macos-x86_64.tar.gz>`__
+     - 动态链接系统库，使用 AppleTLS 和系统 DNS 解析器
+   * - Android 10+
+     - `arm64 <https://github.com/SuperNG6/aria2/releases/latest/download/aria2-android-arm64.tar.gz>`__ ·
+       `armv7 <https://github.com/SuperNG6/aria2/releases/latest/download/aria2-android-armv7.tar.gz>`__ ·
+       `x86_64 <https://github.com/SuperNG6/aria2/releases/latest/download/aria2-android-x86_64.tar.gz>`__ ·
+       `x86 <https://github.com/SuperNG6/aria2/releases/latest/download/aria2-android-x86.tar.gz>`__
+     - 命令行程序，无 APK。动态链接系统的 libc、libm、libdl 和 zlib
+
+Windows 和 macOS 版未经开发者证书签名。下载
+`SHA256SUMS <https://github.com/SuperNG6/aria2/releases/latest/download/SHA256SUMS>`_
+可核对压缩包的 SHA-256。以 Linux x86_64 为例，将两个文件放在同一目录后运行::
+
+    sha256sum --ignore-missing -c SHA256SUMS
+    tar -xzf aria2-linux-amd64.tar.gz
+    ./aria2c --no-conf --help=retry-on
+
+``--version`` 显示上游版本号。看到 ``retry-on-403`` 等选项即可确认包含下载增强功能。
+下文假设 ``aria2c`` 已加入 PATH。在解压目录运行时，Linux 和 macOS 用
+``./aria2c``，Windows PowerShell 用 ``.\aria2c.exe``。
+
+Linux 和 Android 访问 HTTPS 时仍需可信的 CA 证书。Linux 版默认读取
+``/etc/ssl/certs/ca-certificates.crt``。证书在其他位置时，可用
+``--ca-certificate=/path/to/ca-bundle.pem`` 指定文件。
+
+相比上游的改动与用法
+----------------------
+
+BT Tracker 专用 SOCKS5 代理
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+当本地网络无法访问 Tracker、但可以直连 Peer 时，可只代理 Tracker 请求。
+将地址换成自己的 SOCKS5 服务端地址，种子文件也可以换成带 Tracker 的磁力链接::
+
+    aria2c --bt-tracker-proxy=socks5://127.0.0.1:7890 example.torrent
+
+也可以把以下配置写入 ``aria2.conf``，用 ``aria2c --conf-path=./aria2.conf example.torrent``
+加载。只需设置第一行，后两行是默认值::
+
+    bt-tracker-proxy=socks5://127.0.0.1:7890
+    bt-tracker-proxy-remote-dns=true
+    bt-tracker-proxy-udp=true
+
+* 默认关闭。启用后，HTTP(S) Tracker 及其重定向优先走专用代理，覆盖通用代理和
+  ``no-proxy``。代理失败时按原规则重试或切换 Tracker，不会自动回退直连。
+* 默认由代理解析 Tracker 域名。将 ``bt-tracker-proxy-remote-dns`` 设为
+  ``false`` 可改用本地解析。代理服务器自身的域名始终由本机解析。
+* UDP Tracker 使用 SOCKS5 UDP ASSOCIATE，关闭 DHT 也能工作。代理须支持 UDP 中继。
+  **仅在允许 UDP Tracker 直连时** 设置 ``bt-tracker-proxy-udp=false``，
+  此时 UDP Tracker 使用原有的 IPv4 DHT 通道和本地解析。
+* 需要认证时，在配置文件中同时填写 ``bt-tracker-proxy-user`` 和
+  ``bt-tracker-proxy-passwd``，不要把凭据写进代理地址。RPC 查询会省略密码。
+  SOCKS5 用户名密码认证本身不加密，请使用可信代理并保护配置及会话文件。
+
+**Peer 仍能看到你的出口 IP。** 磁力链接的元数据和文件由 Peer 直传。
+DHT、PEX、局域网发现、Web Seed 和普通下载沿用各自设置。
+Tracker 若公布代理出口地址，可能影响其他 Peer 主动连入。
+
+通过 RPC 创建任务时，可将以下对象作为 ``aria2.addUri`` 或 ``aria2.addTorrent``
+的选项传入。值使用字符串。传入 ``{"bt-tracker-proxy": ""}`` 可对单个新任务取消
+继承的专用代理。已有任务不支持热切换代理::
+
+    {
+      "bt-tracker-proxy": "socks5://127.0.0.1:7890",
+      "bt-tracker-proxy-remote-dns": "true",
+      "bt-tracker-proxy-udp": "true"
+    }
+
+并发连接与分片
+~~~~~~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+
+   * - 选项
+     - 上游限制
+     - 本分支限制
+     - 默认值不变
+   * - ``-x`` / ``max-connection-per-server``
+     - 最多 16
+     - 参数上限 2,147,483,647
+     - 1
+   * - ``-k`` / ``min-split-size``
+     - 最小 1 MiB
+     - 最小 1 KiB
+     - 20 MiB
+   * - ``piece-length``
+     - 最小 1 MiB
+     - 最小 1 KiB
+     - 1 MiB
+
+例如，允许一个任务向同一服务器建立最多 24 个连接。将示例网址换成实际下载地址::
+
+    aria2c -x24 -s24 -k1M --piece-length=256K https://example.org/file.iso
+
+``-x`` 限制每台服务器的连接数，``-s`` 限制整个任务的连接数，默认是 5。
+实际并发还取决于文件大小和服务器对 Range 请求的支持。
+``-k`` 决定何时继续拆分，``piece-length`` 决定分片边界，两者都可以小到 ``1K``。
+大文件使用很小的分片会增加内存开销。BT 下载沿用种子指定的分片大小。
+
+HTTP 重试与请求头
+~~~~~~~~~~~~~~~~~~~
+
+如果服务器偶尔限流或繁忙，可以让 aria2 等待 5 秒后再试，含首次请求最多尝试 3 次::
+
+    aria2c --retry-wait=5 --max-tries=3 https://example.org/file.iso
+
+* ``retry-wait`` 默认是 ``0``。设为正数时，除上游已有的 502、503，
+  还会重试 408、429、507、520、521。504 保留原有行为，等待时间为 0 也可重试。
+* 确认 400、403 或 406 只是暂时错误时，可分别设置 ``retry-on-400=true``、
+  ``retry-on-403=true`` 或 ``retry-on-406=true``。
+  ``retry-on-unknown=true`` 会重试其他未单独处理的 HTTP 错误，也包括上述三项。
+  四个开关默认关闭，均要求 ``retry-wait`` 大于 0。401 仍走认证流程，
+  404 仍由 ``max-file-not-found`` 控制。
+* 发送时连接关闭、客户端 TLS 握手失败，或启动期过后速度降至
+  ``lowest-speed-limit`` 及以下时，也可重试。速度下限默认关闭。
+  ``max-tries`` 默认是 ``5``，设为 ``0`` 表示无限尝试。每次握手都遵循原有证书校验设置。
+
+**升级提示**　本分支默认不自动发送 ``Want-Digest`` 请求头。
+要向服务器请求摘要，在 ``aria2.conf`` 中设置 ``http-want-digest=true``。
+已有的 ``no-want-digest-header=true`` 会阻止自动生成，手动指定的
+``--header`` 仍然有效。
+
+构建与来源
+~~~~~~~~~~~~
+
+发布包使用系统内存分配器。自行编译时可安装 mimalloc 开发库并运行
+``./configure --with-mimalloc``。mimalloc、jemalloc、tcmalloc 最多启用一个。
+下载增强功能移植自 P3TERX、myfreeer 等贡献者的
+`Aria2-Pro-Core 补丁 <https://github.com/antman666/Aria2-Pro-Core/tree/0b43796d97b6e9d01ce173646460d475a29a3f55/patch>`_。
+各平台的构建参数见 `打包脚本 <.github/release.sh>`_。
 
 Disclaimer
 ----------
@@ -26,21 +192,12 @@ See the `aria2 Online Manual
 translation <https://aria2.github.io/manual/pt/html/>`_) to learn
 how to use aria2.
 
-Download options in this fork
------------------------------
+This fork adds a tracker-only SOCKS5 proxy, higher connection limits,
+smaller pieces and configurable HTTP retries. Automatic ``Want-Digest``
+requests are off by default. See the `fork manual <doc/manual-src/en/aria2c.rst>`_
+for the new options. For example, to proxy only BitTorrent trackers::
 
-The download changes are adapted from the
-`Aria2-Pro-Core patches <https://github.com/antman666/Aria2-Pro-Core/tree/0b43796d97b6e9d01ce173646460d475a29a3f55/patch>`_
-by P3TERX, myfreeer and contributors. The existing connection and piece
-size defaults are unchanged. To allow up to 24 connections to one server
-and retry temporary HTTP failures after five seconds::
-
-    aria2c -x24 -s24 --retry-wait=5 --max-tries=3 https://example.org/file
-
-Automatic ``Want-Digest`` requests are off by default. Use
-``--http-want-digest=true`` to enable them. See the
-`fork manual <doc/manual-src/en/aria2c.rst>`_ for the individual HTTP
-retry switches and the 1 KiB minimum split size and piece length.
+    aria2c --bt-tracker-proxy=socks5://127.0.0.1:7890 example.torrent
 
 Features
 --------
@@ -93,8 +250,8 @@ Here is a list of features:
 * Disk cache to reduce disk activity
 
 
-Versioning and release schedule
--------------------------------
+Upstream versioning and release schedule
+-----------------------------------------
 
 We use 3 numbers for the aria2 version: MAJOR.MINOR.PATCH.  We will ship
 MINOR updates on the 15th of every month.  We may skip a release if we have
@@ -111,12 +268,9 @@ The MAJOR version will stay at 1 for the time being.
 How to get source code
 ----------------------
 
-We maintain the source code at Github:
-https://github.com/aria2/aria2
+To get this fork with the tracker proxy and download enhancements, run::
 
-To get the latest source code, run the following command::
-
-    $ git clone https://github.com/aria2/aria2.git
+    $ git clone https://github.com/SuperNG6/aria2.git
 
 This will create an aria2 directory in your current directory and source
 files are stored there.
@@ -463,9 +617,10 @@ same port number to listen on for both IPv4 and IPv6 DHT.
 UDP tracker
 ~~~~~~~~~~~
 
-UDP tracker support is enabled when IPv4 DHT is enabled.  The port
-number of the UDP tracker is shared with DHT. Use ``--dht-listen-port``
-option to change the port number.
+Direct UDP tracker requests share the IPv4 DHT socket and require IPv4
+DHT to be enabled. Use ``--dht-listen-port`` to change its port.
+With ``--bt-tracker-proxy`` set and ``--bt-tracker-proxy-udp=true``,
+UDP trackers use a dedicated SOCKS5 relay even when DHT is disabled.
 
 Other things should be noted
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
