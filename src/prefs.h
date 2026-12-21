@@ -526,6 +526,7 @@ extern PrefPtr PREF_BT_TRACKER_PROXY_UDP;
 extern PrefPtr PREF_BT_EXCLUDE_TRACKER;
 // values: true | false
 extern PrefPtr PREF_BT_REMOVE_UNSELECTED_FILE;
+extern PrefPtr PREF_BT_REMOVE_UNSELECTED_FILE_IMMEDIATELY;
 // values: true |false
 extern PrefPtr PREF_BT_DETACH_SEED_ONLY;
 // values: true | false

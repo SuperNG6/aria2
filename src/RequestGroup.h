@@ -71,6 +71,7 @@ class URISelector;
 class URIResult;
 class RequestGroupMan;
 #ifdef ENABLE_BITTORRENT
+class BtFileSelection;
 class BtRuntime;
 class PeerStorage;
 #endif // ENABLE_BITTORRENT
@@ -118,6 +119,7 @@ private:
   RequestGroupMan* requestGroupMan_;
 
 #ifdef ENABLE_BITTORRENT
+  std::unique_ptr<BtFileSelection> btFileSelection_;
   BtRuntime* btRuntime_;
 
   PeerStorage* peerStorage_;
@@ -246,6 +248,12 @@ public:
   bool allDownloadFinished() const;
 
   void closeFile();
+
+  bool needsControlFile() const;
+
+#ifdef ENABLE_BITTORRENT
+  void onFileSelectionChanged(const std::vector<bool>& previous);
+#endif // ENABLE_BITTORRENT
 
   std::string getFirstFilePath() const;
 

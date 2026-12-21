@@ -453,6 +453,9 @@ SRCS += \
 	BtConstants.h\
 	BtDependency.cc BtDependency.h\
 	BtExtendedMessage.cc BtExtendedMessage.h\
+	BtFileOwnership.cc BtFileOwnership.h\
+	BtFileSelection.cc BtFileSelection.h\
+	BtPartFile.cc BtPartFile.h\
 	BtFileAllocationEntry.cc BtFileAllocationEntry.h\
 	BtHandshakeMessage.cc BtHandshakeMessage.h\
 	BtHandshakeMessageValidator.cc BtHandshakeMessageValidator.h\

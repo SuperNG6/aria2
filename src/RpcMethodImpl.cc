@@ -1106,6 +1106,28 @@ RemoveDownloadResultRpcMethod::process(const RpcRequest& req, DownloadEngine* e)
   return createOKResponse();
 }
 
+namespace {
+void validateFileSelection(const RequestGroup& group, const Option& option)
+{
+#ifdef ENABLE_BITTORRENT
+  const auto& dctx = group.getDownloadContext();
+  if (!option.defined(PREF_SELECT_FILE) ||
+      !group.getOption()->getAsBool(
+          PREF_BT_REMOVE_UNSELECTED_FILE_IMMEDIATELY) ||
+      !dctx->hasAttribute(CTX_ATTR_BT) || dctx->getFileEntries().size() <= 1) {
+    return;
+  }
+  auto indices = util::parseIntSegments(option.get(PREF_SELECT_FILE));
+  indices.normalize();
+  while (indices.hasNext()) {
+    if (static_cast<size_t>(indices.next()) > dctx->getFileEntries().size()) {
+      throw DL_ABORT_EX("select-file index out of range.");
+    }
+  }
+#endif // ENABLE_BITTORRENT
+}
+} // namespace
+
 std::unique_ptr<ValueBase> ChangeOptionRpcMethod::process(const RpcRequest& req,
                                                           DownloadEngine* e)
 {
@@ -1120,6 +1142,7 @@ std::unique_ptr<ValueBase> ChangeOptionRpcMethod::process(const RpcRequest& req,
     if (group->getState() == RequestGroup::STATE_ACTIVE) {
       pendingOption = std::make_shared<Option>();
       gatherChangeableOption(&option, pendingOption.get(), optsParam);
+      validateFileSelection(*group, *pendingOption);
       if (!pendingOption->emptyLocal()) {
         group->setPendingOption(pendingOption);
         // pauseRequestGroup() may fail if group has been told to
@@ -1133,6 +1156,7 @@ std::unique_ptr<ValueBase> ChangeOptionRpcMethod::process(const RpcRequest& req,
     }
     else {
       gatherChangeableOptionForReserved(&option, optsParam);
+      validateFileSelection(*group, option);
     }
     changeOption(group, option, e);
   }
@@ -1567,7 +1591,23 @@ void changeOption(const std::shared_ptr<RequestGroup>& group,
   if (option.defined(PREF_SELECT_FILE)) {
     auto sgl = util::parseIntSegments(grOption->get(PREF_SELECT_FILE));
     sgl.normalize();
+#ifdef ENABLE_BITTORRENT
+    std::vector<bool> previous;
+    if (grOption->getAsBool(PREF_BT_REMOVE_UNSELECTED_FILE_IMMEDIATELY) &&
+        dctx->hasAttribute(CTX_ATTR_BT) && dctx->getFileEntries().size() > 1 &&
+        sgl.hasNext() &&
+        static_cast<size_t>(sgl.peek()) <= dctx->getFileEntries().size()) {
+      for (const auto& file : dctx->getFileEntries()) {
+        previous.push_back(file->isRequested());
+      }
+    }
+#endif // ENABLE_BITTORRENT
     dctx->setFileFilter(std::move(sgl));
+#ifdef ENABLE_BITTORRENT
+    if (!previous.empty()) {
+      group->onFileSelectionChanged(previous);
+    }
+#endif // ENABLE_BITTORRENT
   }
   if (option.defined(PREF_SPLIT)) {
     group->setNumConcurrentCommand(grOption->getAsInt(PREF_SPLIT));

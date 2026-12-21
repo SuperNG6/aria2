@@ -102,6 +102,9 @@ private:
   std::vector<DiskWriterEntry*> openedDiskWriterEntries_;
 
   bool readOnly_;
+#ifdef ENABLE_BITTORRENT
+  std::string partFilePrefix_;
+#endif // ENABLE_BITTORRENT
 
   void resetDiskWriterEntries();
 
@@ -153,6 +156,13 @@ public:
   // Enables mmap feature. This method must be called after files are
   // opened.
   virtual void enableMmap() CXX11_OVERRIDE;
+
+#ifdef ENABLE_BITTORRENT
+  void setPartFilePrefix(const std::string& prefix)
+  {
+    partFilePrefix_ = prefix;
+  }
+#endif // ENABLE_BITTORRENT
 
   void setPieceLength(int32_t pieceLength) { pieceLength_ = pieceLength; }
 

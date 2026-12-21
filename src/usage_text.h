@@ -975,6 +975,14 @@
     "                              selected. Please use this option with care\n" \
     "                              because it will actually remove files from\n" \
     "                              your disk.")
+#define TEXT_BT_REMOVE_UNSELECTED_FILE_IMMEDIATELY                             \
+  _(" --bt-remove-unselected-file-immediately[=true|false]\n"                  \
+    "                              Delete incomplete files created by this\n"  \
+    "                              torrent as soon as you deselect them.\n"    \
+    "                              Keep completed and pre-existing files.\n"   \
+    "                              Store shared piece data separately.\n"      \
+    "                              Takes precedence over\n"                    \
+    "                              --bt-remove-unselected-file.")
 #define TEXT_ENABLE_MMAP                        \
   _(" --enable-mmap[=true|false]   Map files into memory.")
 #define TEXT_RPC_CERTIFICATE                                            \

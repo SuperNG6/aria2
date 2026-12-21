@@ -591,6 +591,44 @@ int64_t DefaultPieceStorage::getInFlightPieceFilteredCompletedLength() const
 }
 
 // not unittested
+#ifdef ENABLE_BITTORRENT
+bool DefaultPieceStorage::isPieceSelected(size_t index) const
+{
+  return !bitfieldMan_->isFilterEnabled() ||
+         bitfieldMan_->isFilterBitSet(index);
+}
+
+void DefaultPieceStorage::discardPieces(const std::vector<bool>& discard)
+{
+  assert(discard.size() == downloadContext_->getNumPieces());
+  for (auto i = usedPieces_.begin(); i != usedPieces_.end();) {
+    if (discard[(*i)->getIndex()]) {
+      bitfieldMan_->unsetUseBit((*i)->getIndex());
+      (*i)->releaseWrCache(wrDiskCache_);
+      i = usedPieces_.erase(i);
+    }
+    else {
+      ++i;
+    }
+  }
+
+  // unsetBit recomputes all length caches. Batch changes for large files.
+  std::vector<unsigned char> bits;
+  for (size_t i = 0; i < discard.size(); ++i) {
+    if (discard[i] && hasPiece(i)) {
+      if (bits.empty()) {
+        bits.assign(getBitfield(), getBitfield() + getBitfieldLength());
+      }
+      bits[i / 8] &= ~(0x80 >> (i % 8));
+    }
+  }
+  if (!bits.empty()) {
+    updatePieceStats(bits.data(), bits.size(), getBitfield());
+    bitfieldMan_->setBitfield(bits.data(), bits.size());
+  }
+}
+#endif // ENABLE_BITTORRENT
+
 void DefaultPieceStorage::setupFileFilter()
 {
   const std::vector<std::shared_ptr<FileEntry>>& fileEntries =

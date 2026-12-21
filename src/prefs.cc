@@ -577,6 +577,8 @@ PrefPtr PREF_BT_TRACKER_PROXY_UDP = makePref("bt-tracker-proxy-udp");
 PrefPtr PREF_BT_EXCLUDE_TRACKER = makePref("bt-exclude-tracker");
 // values: true | false
 PrefPtr PREF_BT_REMOVE_UNSELECTED_FILE = makePref("bt-remove-unselected-file");
+PrefPtr PREF_BT_REMOVE_UNSELECTED_FILE_IMMEDIATELY =
+    makePref("bt-remove-unselected-file-immediately");
 PrefPtr PREF_BT_DETACH_SEED_ONLY = makePref("bt-detach-seed-only");
 PrefPtr PREF_BT_FORCE_ENCRYPTION = makePref("bt-force-encryption");
 // values: true | false

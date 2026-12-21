@@ -380,8 +380,7 @@ public:
                  !group->getDownloadContext()->isChecksumVerificationNeeded()) {
           group->applyLastModifiedTimeToLocalFiles();
           group->reportDownloadFinished();
-          if (group->allDownloadFinished() &&
-              !group->getOption()->getAsBool(PREF_FORCE_SAVE)) {
+          if (!group->needsControlFile()) {
             group->removeControlFile();
             saveSignature(group);
           }
@@ -401,6 +400,8 @@ public:
           // FileEntry::getPath() does not return actual file path, so
           // we don't remove it.
           if (group->getOption()->getAsBool(PREF_BT_REMOVE_UNSELECTED_FILE) &&
+              !group->getOption()->getAsBool(
+                  PREF_BT_REMOVE_UNSELECTED_FILE_IMMEDIATELY) &&
               !group->inMemoryDownload() && dctx->hasAttribute(CTX_ATTR_BT)) {
             A2_LOG_INFO(fmt(MSG_REMOVING_UNSELECTED_FILE,
                             GroupId::toHex(group->getGID()).c_str()));
@@ -595,9 +596,8 @@ void RequestGroupMan::fillRequestGroupFromReserver(DownloadEngine* e)
 void RequestGroupMan::save()
 {
   for (auto& rg : requestGroups_) {
-    if (rg->allDownloadFinished() &&
-        !rg->getDownloadContext()->isChecksumVerificationNeeded() &&
-        !rg->getOption()->getAsBool(PREF_FORCE_SAVE)) {
+    if (!rg->needsControlFile() &&
+        !rg->getDownloadContext()->isChecksumVerificationNeeded()) {
       rg->removeControlFile();
     }
     else {

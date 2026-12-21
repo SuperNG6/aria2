@@ -77,7 +77,9 @@ void MultiFileAllocationIterator::allocateChunk()
   }
 
   while (entryItr_ != std::end(diskAdaptor_->getDiskWriterEntries())) {
-    if (!(*entryItr_)->getDiskWriter()) {
+    // Never reopen a skipped file by its payload path for allocation.
+    if (!(*entryItr_)->getDiskWriter() ||
+        !(*entryItr_)->needsFileAllocation()) {
       ++entryItr_;
       continue;
     }
@@ -93,8 +95,7 @@ void MultiFileAllocationIterator::allocateChunk()
     // private function of MultiDiskAdaptor.
     diskWriter_->openFile(fileEntry->getLength());
 
-    if ((*entryItr_)->needsFileAllocation() &&
-        (*entryItr_)->size() < fileEntry->getLength()) {
+    if ((*entryItr_)->size() < fileEntry->getLength()) {
       A2_LOG_INFO(fmt("Allocating file %s: target size=%" PRId64
                       ", current size=%" PRId64,
                       (*entryItr_)->getFilePath().c_str(),

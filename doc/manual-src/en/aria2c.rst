@@ -815,6 +815,28 @@ BitTorrent Specific Options
    disk.
    Default: ``false``
 
+.. option:: --bt-remove-unselected-file-immediately [true|false]
+
+  In a multi-file BitTorrent download, delete incomplete files created by
+  this download as soon as a change to :option:`--select-file` deselects
+  them. This also applies to magnet links once metadata is available.
+  aria2 keeps completed files and files that existed before the download.
+  It stores the parts of shared pieces needed by selected files separately.
+
+  For example, if all three files are selected, setting ``select-file`` to
+  ``1,3`` with :func:`aria2.changeOption` can delete the partial second file.
+  Selecting it again requires downloading any missing data.
+
+  Keep the directory named ``<torrent-root>.aria2.parts`` alongside the
+  control file for verification, seeding and resuming. Save and reload the
+  session to restore the selection. After restarting aria2, existing payloads
+  are protected. Automatic deletion is also skipped for tasks with
+  :option:`--index-out` or ambiguous paths. Use a trusted download directory.
+
+  Enable this option when adding the download. It takes precedence over
+  :option:`--bt-remove-unselected-file`, so the same protections apply at
+  completion. Default: ``false``
+
 .. option:: --bt-require-crypto [true|false]
 
   If ``true`` is given, aria2 doesn't accept and establish connection with legacy
@@ -2226,6 +2248,8 @@ of URIs. These optional lines must start with white space(s).
   * :option:`bt-min-crypto-level <--bt-min-crypto-level>`
   * :option:`bt-prioritize-piece <--bt-prioritize-piece>`
   * :option:`bt-remove-unselected-file <--bt-remove-unselected-file>`
+  * :option:`bt-remove-unselected-file-immediately
+    <--bt-remove-unselected-file-immediately>`
   * :option:`bt-request-peer-speed-limit <--bt-request-peer-speed-limit>`
   * :option:`bt-require-crypto <--bt-require-crypto>`
   * :option:`bt-save-metadata <--bt-save-metadata>`
@@ -3371,6 +3395,8 @@ For information on the *secret* parameter, see :ref:`rpc_auth`.
   The options listed in `Input File`_ subsection are available,
   **except** for following options:
 
+  * :option:`bt-remove-unselected-file-immediately
+    <--bt-remove-unselected-file-immediately>`
   * :option:`dry-run <--dry-run>`
   * :option:`metalink-base-uri <--metalink-base-uri>`
   * :option:`parameterized-uri <-P>`

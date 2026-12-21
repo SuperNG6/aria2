@@ -25,6 +25,9 @@ class OptionParserTest : public CppUnit::TestFixture {
   CPPUNIT_TEST(testFindByShortName);
   CPPUNIT_TEST(testFindById);
   CPPUNIT_TEST(testParseDefaultValues);
+#ifdef ENABLE_BITTORRENT
+  CPPUNIT_TEST(testImmediateRemovalOption);
+#endif // ENABLE_BITTORRENT
   CPPUNIT_TEST(testParseArg);
   CPPUNIT_TEST(testParse);
   CPPUNIT_TEST(testParseKeyVals);
@@ -73,6 +76,9 @@ public:
   void testFindByShortName();
   void testFindById();
   void testParseDefaultValues();
+#ifdef ENABLE_BITTORRENT
+  void testImmediateRemovalOption();
+#endif // ENABLE_BITTORRENT
   void testParseArg();
   void testParse();
   void testParseKeyVals();
@@ -145,6 +151,29 @@ void OptionParserTest::testParseDefaultValues()
   CPPUNIT_ASSERT_EQUAL(std::string("CHARLIE"), option.get(PREF_DAEMON));
   CPPUNIT_ASSERT(!option.defined(PREF_DIR));
 }
+
+#ifdef ENABLE_BITTORRENT
+void OptionParserTest::testImmediateRemovalOption()
+{
+  auto pref = PREF_BT_REMOVE_UNSELECTED_FILE_IMMEDIATELY;
+  auto handler = OptionParser::getInstance()->find(pref);
+  CPPUNIT_ASSERT(handler);
+  CPPUNIT_ASSERT_EQUAL(std::string("bt-remove-unselected-file-immediately"),
+                       std::string(handler->getName()));
+  CPPUNIT_ASSERT_EQUAL(std::string(A2_V_FALSE), handler->getDefaultValue());
+  CPPUNIT_ASSERT(handler->getInitialOption());
+  CPPUNIT_ASSERT(handler->getChangeGlobalOption());
+  CPPUNIT_ASSERT(!handler->getChangeOption());
+  CPPUNIT_ASSERT(!handler->getChangeOptionForReserved());
+
+  Option option;
+  handler->parse(option, "");
+  CPPUNIT_ASSERT(option.getAsBool(pref));
+  CPPUNIT_ASSERT(!option.defined(PREF_BT_REMOVE_UNSELECTED_FILE));
+  handler->parse(option, "false");
+  CPPUNIT_ASSERT(!option.getAsBool(pref));
+}
+#endif // ENABLE_BITTORRENT
 
 void OptionParserTest::testParseArg()
 {

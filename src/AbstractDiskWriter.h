@@ -73,6 +73,10 @@ public:
   AbstractDiskWriter(const std::string& filename);
   virtual ~AbstractDiskWriter();
 
+  // Fail if the path already exists, including a dangling symlink.
+  void createExclusive();
+  void syncOrThrow();
+
   virtual void openFile(int64_t totalLength = 0) CXX11_OVERRIDE;
 
   virtual void closeFile() CXX11_OVERRIDE;

@@ -63,6 +63,25 @@ Linux 和 Android 访问 HTTPS 时仍需可信的 CA 证书。Linux 版默认读
 相比上游的改动与用法
 ----------------------
 
+取消选择后立即清理 BT 文件
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+要在整个种子下载完成前释放磁盘空间，可在添加任务前将以下配置写入
+``aria2.conf``，或在创建任务时通过 RPC 设置同名选项::
+
+    bt-remove-unselected-file-immediately=true
+
+此功能默认关闭，适用于多文件种子和已获取元数据的磁力链接。例如，原来选中
+第 1、2、3 项，在 AriaNg 取消勾选第 2 项，或通过 ``aria2.changeOption``
+设置 ``{"select-file":"1,3"}``。活动任务会短暂暂停，清理本任务创建的未完成
+文件并自动恢复。已暂停的任务保持暂停。
+
+* 已完成、原本就存在、进程重启前已创建的文件会保留。设置了 ``index-out``
+  的任务跳过自动删除。同时开启旧选项 ``bt-remove-unselected-file`` 时，
+  新选项的保护规则优先。
+* 请将 ``<种子根路径>.aria2.parts/`` 和 ``.aria2`` 控制文件一起保留。
+  校验、续传和做种需要其中的共享分片数据。重新勾选时会补下缺失的数据。
+
 BT Tracker 专用 SOCKS5 代理
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -239,6 +258,9 @@ Here is a list of features:
 * JSON-RPC (over HTTP and WebSocket)/XML-RPC interface
 * Run as a daemon process
 * Selective download in multi-file torrent/Metalink
+* Optional immediate cleanup of deselected BitTorrent files with
+  ``--bt-remove-unselected-file-immediately=true``. See the
+  `file selection requirements (Chinese) <doc/bt-file-selection-prd.zh-CN.md>`_.
 * Chunk checksum validation in Metalink
 * Can disable segmented downloading in Metalink
 * Netrc support

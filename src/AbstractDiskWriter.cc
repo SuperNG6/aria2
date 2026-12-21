@@ -245,6 +245,13 @@ void AbstractDiskWriter::openExistingFile(int64_t totalLength)
   fd_ = openFileWithFlags(filename_, flags, error_code::FILE_OPEN_ERROR);
 }
 
+void AbstractDiskWriter::createExclusive()
+{
+  util::mkdirs(File(filename_).getDirname());
+  fd_ = openFileWithFlags(filename_, O_CREAT | O_EXCL | O_RDWR | O_BINARY,
+                          error_code::FILE_CREATE_ERROR);
+}
+
 void AbstractDiskWriter::createFile(int addFlags)
 {
   assert(!filename_.empty());
@@ -588,6 +595,18 @@ void AbstractDiskWriter::dropCache(int64_t len, int64_t offset)
 #ifdef HAVE_POSIX_FADVISE
   posix_fadvise(fd_, offset, len, POSIX_FADV_DONTNEED);
 #endif // HAVE_POSIX_FADVISE
+}
+
+void AbstractDiskWriter::syncOrThrow()
+{
+#ifdef __MINGW32__
+  if (!FlushFileBuffers(fd_)) {
+#else
+  if (fsync(fd_) != 0) {
+#endif
+    throw DL_ABORT_EX(fmt(EX_FILE_WRITE, filename_.c_str(),
+                          fileStrerror(fileError()).c_str()));
+  }
 }
 
 void AbstractDiskWriter::flushOSBuffers()

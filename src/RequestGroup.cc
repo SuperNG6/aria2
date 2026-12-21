@@ -84,6 +84,7 @@
 #ifdef ENABLE_BITTORRENT
 #  include "bittorrent_helper.h"
 #  include "BtRegistry.h"
+#  include "BtFileSelection.h"
 #  include "BtCheckIntegrityEntry.h"
 #  include "DefaultPeerStorage.h"
 #  include "DefaultBtAnnounce.h"
@@ -214,12 +215,53 @@ std::pair<error_code::Value, std::string> RequestGroup::downloadResult() const
   return std::make_pair(lastErrorCode_, lastErrorMessage_);
 }
 
+bool RequestGroup::needsControlFile() const
+{
+#ifdef ENABLE_BITTORRENT
+  if (btFileSelection_ && pieceStorage_ &&
+      pieceStorage_->isSelectiveDownloadingMode()) {
+    // Even a tiny skipped file can be covered entirely by shared pieces.
+    return true;
+  }
+#endif // ENABLE_BITTORRENT
+  return !allDownloadFinished() || option_->getAsBool(PREF_FORCE_SAVE);
+}
+
+#ifdef ENABLE_BITTORRENT
+void RequestGroup::onFileSelectionChanged(const std::vector<bool>& previous)
+{
+  if (!btFileSelection_ || !pieceStorage_ || state_ != STATE_WAITING) {
+    return;
+  }
+  auto& storage = static_cast<DefaultPieceStorage&>(*pieceStorage_);
+  storage.clearFileFilter();
+  storage.setupFileFilter();
+  if (!saveControlFile_ || !progressInfoFile_->exists() ||
+      !option_->blank(PREF_INDEX_OUT) ||
+      (requestGroupMan_ && requestGroupMan_->isSameFileBeingDownloaded(this))) {
+    return;
+  }
+  try {
+    btFileSelection_->removeDeselected(previous, storage, *progressInfoFile_);
+  }
+  catch (RecoverableException& ex) {
+    A2_LOG_ERROR_EX("Could not clean up deselected files. Originals retained.",
+                    ex);
+  }
+}
+#endif // ENABLE_BITTORRENT
+
 void RequestGroup::closeFile()
 {
   if (pieceStorage_) {
     pieceStorage_->flushWrDiskCacheEntry(true);
     pieceStorage_->getDiskAdaptor()->flushOSBuffers();
     pieceStorage_->getDiskAdaptor()->closeFile();
+#ifdef ENABLE_BITTORRENT
+    if (btFileSelection_) {
+      btFileSelection_->pause();
+    }
+#endif // ENABLE_BITTORRENT
   }
 }
 
@@ -429,11 +471,10 @@ void RequestGroup::createInitialCommand(
                          downloadContext_->getTotalLength(), actualFileSize));
       }
     }
-    // Call Load, Save and file allocation command here
-    if (progressInfoFile->exists()) {
-      // load .aria2 file if it exists.
+    // Check existing payloads before creating any files for the new selection.
+    bool resume = progressInfoFile->exists();
+    if (resume) {
       progressInfoFile->load();
-      pieceStorage_->getDiskAdaptor()->openFile();
     }
     else if (pieceStorage_->getDiskAdaptor()->fileExists()) {
       if (!option_->getAsBool(PREF_CHECK_INTEGRITY) &&
@@ -445,14 +486,31 @@ void RequestGroup::createInitialCommand(
                 downloadContext_->getBasePath().c_str()),
             error_code::FILE_ALREADY_EXISTS);
       }
-      pieceStorage_->getDiskAdaptor()->openFile();
       if (option_->getAsBool(PREF_BT_SEED_UNVERIFIED)) {
         pieceStorage_->markAllPiecesDone();
       }
     }
-    else {
-      pieceStorage_->getDiskAdaptor()->openFile();
+    if (downloadContext_->getFileEntries().size() > 1) {
+      auto& storage = static_cast<DefaultPieceStorage&>(*pieceStorage_);
+      if (option_->getAsBool(PREF_BT_REMOVE_UNSELECTED_FILE_IMMEDIATELY)) {
+        if (!btFileSelection_) {
+          btFileSelection_ = make_unique<BtFileSelection>(downloadContext_);
+        }
+        try {
+          btFileSelection_->prepare(storage, *progressInfoFile);
+        }
+        catch (RecoverableException&) {
+          // A loaded bitfield cannot prove completion after a failed restore.
+          dropPieceStorage();
+          throw;
+        }
+      }
+      else if (resume &&
+               File(downloadContext_->getBasePath() + ".aria2.parts").isDir()) {
+        BtFileSelection(downloadContext_).discardMissing(storage);
+      }
     }
+    pieceStorage_->getDiskAdaptor()->openFile();
     progressInfoFile_ = progressInfoFile;
 
     auto entry = make_unique<BtCheckIntegrityEntry>(this);
@@ -660,6 +718,7 @@ void RequestGroup::dropPieceStorage()
 {
   segmentMan_.reset();
   pieceStorage_.reset();
+  progressInfoFile_ = std::make_shared<NullProgressInfoFile>();
 }
 
 bool RequestGroup::downloadFinishedByFileLength()
@@ -1040,7 +1099,13 @@ void RequestGroup::releaseRuntimeResource(DownloadEngine* e)
   }
   // Don't reset segmentMan_ and pieceStorage_ here to provide
   // progress information via RPC
-  progressInfoFile_ = std::make_shared<NullProgressInfoFile>();
+  // A paused selection change needs the real control file and BT counters.
+#ifdef ENABLE_BITTORRENT
+  if (!btFileSelection_ || !isPauseRequested())
+#endif // ENABLE_BITTORRENT
+  {
+    progressInfoFile_ = std::make_shared<NullProgressInfoFile>();
+  }
   downloadContext_->releaseRuntimeResource();
   // Reset seedOnly_, so that we can handle pause/unpause-ing seeding
   // torrent with --bt-detach-seed-only.

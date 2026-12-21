@@ -128,6 +128,11 @@ public:
 
 #ifdef ENABLE_BITTORRENT
 
+  // Only while stopped, with the write cache drained.
+  void discardPieces(const std::vector<bool>& discard);
+
+  bool isPieceSelected(size_t index) const;
+
   virtual bool
   hasMissingPiece(const std::shared_ptr<Peer>& peer) CXX11_OVERRIDE;
 

@@ -36,6 +36,7 @@ class DefaultPieceStorageTest : public CppUnit::TestFixture {
   CPPUNIT_TEST(testGetPieceCompletedPiece);
   CPPUNIT_TEST(testCancelPiece);
   CPPUNIT_TEST(testMarkPiecesDone);
+  CPPUNIT_TEST(testDiscardPieces);
   CPPUNIT_TEST(testGetCompletedLength);
   CPPUNIT_TEST(testGetFilteredCompletedLength);
   CPPUNIT_TEST(testGetNextUsedIndex);
@@ -75,6 +76,19 @@ public:
   void testGetPieceCompletedPiece();
   void testCancelPiece();
   void testMarkPiecesDone();
+  void testDiscardPieces()
+  {
+    DefaultPieceStorage storage(dctx_, option_.get());
+    const unsigned char bits[] = {0xa0};
+    storage.setBitfield(bits, sizeof(bits));
+    storage.addInFlightPiece({std::make_shared<Piece>(1, 128)});
+    storage.discardPieces({false, true, true});
+    CPPUNIT_ASSERT(storage.hasPiece(0));
+    CPPUNIT_ASSERT(!storage.hasPiece(1));
+    CPPUNIT_ASSERT(!storage.hasPiece(2));
+    CPPUNIT_ASSERT_EQUAL(size_t{0}, storage.countInFlightPiece());
+    CPPUNIT_ASSERT_EQUAL(int64_t{128}, storage.getCompletedLength());
+  }
   void testGetCompletedLength();
   void testGetFilteredCompletedLength();
   void testGetNextUsedIndex();

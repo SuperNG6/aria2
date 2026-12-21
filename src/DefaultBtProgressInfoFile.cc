@@ -197,12 +197,10 @@ void DefaultBtProgressInfoFile::save()
   save(sha1io);
 
   auto digest = sha1io.digest();
-  if (digest == lastDigest_) {
+  if (digest == lastDigest_ && exists()) {
     // We don't write control file if the content is not changed.
     return;
   }
-
-  lastDigest_ = std::move(digest);
 
   A2_LOG_INFO(fmt(MSG_SAVING_SEGMENT_FILE, filename_.c_str()));
   std::string filenameTemp = filename_;
@@ -221,6 +219,7 @@ void DefaultBtProgressInfoFile::save()
   if (!File(filenameTemp).renameTo(filename_)) {
     throw DL_ABORT_EX(fmt(EX_SEGMENT_FILE_WRITE, filename_.c_str()));
   }
+  lastDigest_ = std::move(digest);
 }
 
 #define READ_CHECK(fp, ptr, count)                                             \

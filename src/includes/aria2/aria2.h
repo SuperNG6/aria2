@@ -414,6 +414,8 @@ int unpauseDownload(Session* session, A2Gid gid);
  * :c:macro:`DOWNLOAD_PAUSED` status, in addition to the above
  * options, options listed in :ref:`input-file` subsection are available,
  * except for following options:
+ * :option:`bt-remove-unselected-file-immediately
+ * <--bt-remove-unselected-file-immediately>`,
  * :option:`dry-run <--dry-run>`,
  * :option:`metalink-base-uri <--metalink-base-uri>`,
  * :option:`parameterized-uri <-P>`,

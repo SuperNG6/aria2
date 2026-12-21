@@ -52,6 +52,9 @@
 #include "SimpleRandomizer.h"
 #include "WrDiskCacheEntry.h"
 #include "OpenedFileCounter.h"
+#ifdef ENABLE_BITTORRENT
+#  include "BtPartFile.h"
+#endif // ENABLE_BITTORRENT
 
 namespace aria2 {
 
@@ -179,7 +182,28 @@ void MultiDiskAdaptor::resetDiskWriterEntries()
     }
   }
   DefaultDiskWriterFactory dwFactory;
-  for (auto& dwent : diskWriterEntries_) {
+  for (size_t i = 0; i < diskWriterEntries_.size(); ++i) {
+    auto& dwent = diskWriterEntries_[i];
+#ifdef ENABLE_BITTORRENT
+    if (!partFilePrefix_.empty() && !dwent->getFileEntry()->isRequested()) {
+      const auto& file = *dwent->getFileEntry();
+      if (file.getLength() &&
+          (dwent->needsFileAllocation() || dwent->needsDiskWriter() ||
+           dwent->fileExists())) {
+        auto part = make_unique<BtPartFile>(partFilePrefix_ + util::itos(i + 1),
+                                            file, pieceLength_);
+        if (dwent->fileExists()) {
+          part->preservePayload(file.getPath());
+        }
+        if (readOnly_) {
+          part->enableReadOnly();
+        }
+        dwent->setDiskWriter(std::move(part));
+      }
+      dwent->needsFileAllocation(false);
+      continue;
+    }
+#endif // ENABLE_BITTORRENT
     if (dwent->needsFileAllocation() || dwent->needsDiskWriter() ||
         dwent->fileExists()) {
       A2_LOG_DEBUG(fmt("Creating DiskWriter for filename=%s",
@@ -213,6 +237,9 @@ size_t MultiDiskAdaptor::tryCloseFile(size_t numClose)
 void MultiDiskAdaptor::openIfNot(DiskWriterEntry* entry,
                                  void (DiskWriterEntry::*open)())
 {
+  if (!entry->getDiskWriter()) {
+    return;
+  }
   if (!entry->isOpen()) {
     // A2_LOG_NOTICE(fmt("DiskWriterEntry: Cache MISS. offset=%s",
     //        util::itos(entry->getFileEntry()->getOffset()).c_str()));
@@ -342,6 +369,9 @@ void MultiDiskAdaptor::writeData(const unsigned char* data, size_t len,
   int64_t fileOffset = offset - (*first)->getFileEntry()->getOffset();
   for (auto i = first, eoi = diskWriterEntries_.cend(); i != eoi; ++i) {
     ssize_t writeLength = calculateLength((*i).get(), fileOffset, rem);
+    if (writeLength == 0) {
+      continue;
+    }
     openIfNot((*i).get(), &DiskWriterEntry::openFile);
     if (!(*i)->isOpen()) {
       throwOnDiskWriterNotOpened((*i).get(), offset + (len - rem));
@@ -378,6 +408,9 @@ ssize_t MultiDiskAdaptor::readData(unsigned char* data, size_t len,
   int64_t fileOffset = offset - (*first)->getFileEntry()->getOffset();
   for (auto i = first, eoi = diskWriterEntries_.cend(); i != eoi; ++i) {
     ssize_t readLength = calculateLength((*i).get(), fileOffset, rem);
+    if (readLength == 0) {
+      continue;
+    }
     openIfNot((*i).get(), &DiskWriterEntry::openFile);
     if (!(*i)->isOpen()) {
       throwOnDiskWriterNotOpened((*i).get(), offset + (len - rem));
@@ -469,6 +502,11 @@ void MultiDiskAdaptor::enableMmap()
 void MultiDiskAdaptor::cutTrailingGarbage()
 {
   for (auto& dwent : diskWriterEntries_) {
+#ifdef ENABLE_BITTORRENT
+    if (!partFilePrefix_.empty() && !dwent->getFileEntry()->isRequested()) {
+      continue;
+    }
+#endif // ENABLE_BITTORRENT
     int64_t length = dwent->getFileEntry()->getLength();
     if (File(dwent->getFilePath()).size() > length) {
       // We need open file before calling DiskWriter::truncate(int64_t)
