@@ -44,7 +44,7 @@ jobs:
           persist-credentials: false
       - name: Cache Linux compiler objects
         if: startsWith(matrix.target, 'linux-')
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/ccache
           key: ccache-v1-debian13-${{ matrix.target }}-${{ github.sha }}-${{ needs.batch.outputs.snapshot }}
