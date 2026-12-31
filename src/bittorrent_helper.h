@@ -63,6 +63,10 @@ extern const std::string SINGLE;
 
 extern const std::string MULTI;
 
+// Add select-file to the supplied options only if the size threshold
+// narrows the current selection without emptying it.
+bool applyMinFileSize(Option& option, const DownloadContext& dctx);
+
 void load(const std::string& torrentFile,
           const std::shared_ptr<DownloadContext>& ctx,
           const std::shared_ptr<Option>& option,

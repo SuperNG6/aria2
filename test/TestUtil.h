@@ -19,6 +19,10 @@ void createFile(const std::string& filename, size_t length);
 
 std::string readFile(const std::string& path);
 
+#ifdef ENABLE_BITTORRENT
+std::string fileFilterTorrent();
+#endif // ENABLE_BITTORRENT
+
 class CookieSorter {
 public:
   bool operator()(const Cookie* lhs, const Cookie* rhs) const

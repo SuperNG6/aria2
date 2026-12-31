@@ -70,6 +70,7 @@ void BtPostDownloadHandlerTest::testGetNextRequestGroups()
       new DownloadContext(1_k, 0, A2_TEST_DIR "/test.torrent"));
   RequestGroup rg(GroupId::create(), option_);
   rg.setDownloadContext(dctx);
+  option_->put(PREF_BT_MIN_FILE_SIZE, "1MB");
   rg.initPieceStorage();
   rg.getPieceStorage()->getDiskAdaptor()->enableReadOnly();
 
@@ -82,7 +83,11 @@ void BtPostDownloadHandlerTest::testGetNextRequestGroups()
       bittorrent::getInfoHashString(groups.front()->getDownloadContext()));
   CPPUNIT_ASSERT(std::find(rg.followedBy().begin(), rg.followedBy().end(),
                            groups.front()->getGID()) != rg.followedBy().end());
+  CPPUNIT_ASSERT(!option_->defined(PREF_SELECT_FILE));
   for (auto& nrg : groups) {
+    CPPUNIT_ASSERT_EQUAL(std::string("1MB"),
+                         nrg->getOption()->get(PREF_BT_MIN_FILE_SIZE));
+    CPPUNIT_ASSERT(!nrg->getOption()->defined(PREF_SELECT_FILE));
     CPPUNIT_ASSERT_EQUAL(rg.getGID(), nrg->following());
   }
 }

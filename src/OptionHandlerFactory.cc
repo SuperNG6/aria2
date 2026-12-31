@@ -42,8 +42,38 @@
 #include "help_tags.h"
 #include "a2functional.h"
 #include "File.h"
+#include "DlAbortEx.h"
+#include "Option.h"
 
 namespace aria2 {
+
+#ifdef ENABLE_BITTORRENT
+namespace {
+class BtMinFileSizeOptionHandler : public DefaultOptionHandler {
+public:
+  BtMinFileSizeOptionHandler()
+      : DefaultOptionHandler(PREF_BT_MIN_FILE_SIZE, TEXT_BT_MIN_FILE_SIZE, "0",
+                             "0, <number>MB")
+  {
+  }
+
+  void parseArg(Option& option, const std::string& arg) const CXX11_OVERRIDE
+  {
+    // Keep the unit in getOption and saved sessions for round trips.
+    int64_t mb = 0;
+    if (arg != "0" &&
+        (!util::endsWith(arg, "MB") ||
+         !util::isNumber(arg.begin(), arg.end() - 2) ||
+         !util::parseLLIntNoThrow(mb, arg.substr(0, arg.size() - 2)) ||
+         mb > INT64_MAX / BT_FILE_SIZE_UNIT)) {
+      throw DL_ABORT_EX(
+          "Expected 0 or an integer from 0MB to 8796093022207MB.");
+    }
+    option.put(pref_, mb ? util::itos(mb) + "MB" : "0");
+  }
+};
+} // namespace
+#endif // ENABLE_BITTORRENT
 
 std::vector<OptionHandler*> OptionHandlerFactory::createOptionHandlers()
 {
@@ -1610,6 +1640,14 @@ std::vector<OptionHandler*> OptionHandlerFactory::createOptionHandlers()
     OptionHandler* op(new ParameterOptionHandler(PREF_BT_MIN_CRYPTO_LEVEL,
                                                  TEXT_BT_MIN_CRYPTO_LEVEL,
                                                  V_PLAIN, {V_PLAIN, V_ARC4}));
+    op->addTag(TAG_BITTORRENT);
+    op->setInitialOption(true);
+    op->setChangeGlobalOption(true);
+    op->setChangeOptionForReserved(true);
+    handlers.push_back(op);
+  }
+  {
+    OptionHandler* op(new BtMinFileSizeOptionHandler());
     op->addTag(TAG_BITTORRENT);
     op->setInitialOption(true);
     op->setChangeGlobalOption(true);

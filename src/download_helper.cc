@@ -209,6 +209,7 @@ createBtRequestGroup(const std::string& metaInfoUri,
   if (adjustAnnounceUri) {
     bittorrent::adjustAnnounceUri(bittorrent::getTorrentAttrs(dctx), option);
   }
+  bittorrent::applyMinFileSize(*option, *dctx);
   auto sgl = util::parseIntSegments(option->get(PREF_SELECT_FILE));
   sgl.normalize();
   dctx->setFileFilter(std::move(sgl));
@@ -264,6 +265,11 @@ createBtMagnetRequestGroup(const std::string& magnetLink,
         A2_LOG_NOTICE(fmt("BitTorrent metadata was loaded from %s",
                           torrentFilename.c_str()));
         rg->setMetadataInfo(createMetadataInfo(rg->getGroupId(), magnetLink));
+        // Cached metadata bypasses UTMetadataPostDownloadHandler.
+        if (optionTemplate->getAsBool(PREF_ENABLE_RPC) &&
+            optionTemplate->getAsBool(PREF_PAUSE_METADATA)) {
+          rg->setPauseRequested(true);
+        }
         return rg;
       }
 

@@ -103,6 +103,10 @@ void FeatureConfigTest::testFeatureSummary()
 #ifdef HAVE_LIBSSH2
       "SFTP",
 #endif // HAVE_LIBSSH2
+
+#ifdef ENABLE_BITTORRENT
+      "BitTorrent File Filter",
+#endif // ENABLE_BITTORRENT
   };
 
   std::string featuresString =

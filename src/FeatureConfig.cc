@@ -183,6 +183,11 @@ const char* strSupportedFeature(int feature)
 #endif // !HAVE_LIBSSH2
     break;
 
+#ifdef ENABLE_BITTORRENT
+  case FEATURE_BITTORRENT_FILE_FILTER:
+    return "BitTorrent File Filter";
+#endif // ENABLE_BITTORRENT
+
   default:
     return nullptr;
   }

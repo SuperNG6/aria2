@@ -16,6 +16,7 @@
 #include "FileEntry.h"
 #ifdef ENABLE_BITTORRENT
 #  include "bittorrent_helper.h"
+#  include "TestUtil.h"
 #endif // ENABLE_BITTORRENT
 
 namespace aria2 {
@@ -30,6 +31,8 @@ class DownloadHelperTest : public CppUnit::TestFixture {
 #ifdef ENABLE_BITTORRENT
   CPPUNIT_TEST(testCreateRequestGroupForUri_BitTorrent);
   CPPUNIT_TEST(testCreateRequestGroupForBitTorrent);
+  CPPUNIT_TEST(testBtMinFileSize);
+  CPPUNIT_TEST(testBtCachedMetadata);
 #endif // ENABLE_BITTORRENT
 
 #ifdef ENABLE_METALINK
@@ -54,6 +57,8 @@ public:
 #ifdef ENABLE_BITTORRENT
   void testCreateRequestGroupForUri_BitTorrent();
   void testCreateRequestGroupForBitTorrent();
+  void testBtMinFileSize();
+  void testBtCachedMetadata();
 #endif // ENABLE_BITTORRENT
 
 #ifdef ENABLE_METALINK
@@ -278,6 +283,78 @@ void DownloadHelperTest::testCreateRequestGroupForUriList()
 }
 
 #ifdef ENABLE_BITTORRENT
+void DownloadHelperTest::testBtMinFileSize()
+{
+  const auto torrent = fileFilterTorrent();
+  auto create = [&]() {
+    std::vector<std::shared_ptr<RequestGroup>> groups;
+    createRequestGroupForBitTorrent(groups, option_, {}, "", torrent);
+    return groups.at(0);
+  };
+  for (const auto size : {"0", "3MB", "8796093022207MB"}) {
+    option_->put(PREF_BT_MIN_FILE_SIZE, size);
+    auto group = create();
+    CPPUNIT_ASSERT(!group->getOption()->defined(PREF_SELECT_FILE));
+    for (const auto& file : group->getDownloadContext()->getFileEntries()) {
+      CPPUNIT_ASSERT(file->isRequested());
+    }
+  }
+  option_->put(PREF_BT_MIN_FILE_SIZE, "1MB");
+  auto group = create();
+  CPPUNIT_ASSERT_EQUAL(std::string("2-3,5"),
+                       group->getOption()->get(PREF_SELECT_FILE));
+  CPPUNIT_ASSERT(!option_->defined(PREF_SELECT_FILE));
+  const auto& files = group->getDownloadContext()->getFileEntries();
+  CPPUNIT_ASSERT(!files.at(0)->isRequested());
+  CPPUNIT_ASSERT(files.at(1)->isRequested());
+  CPPUNIT_ASSERT(files.at(2)->isRequested());
+  CPPUNIT_ASSERT(!files.at(3)->isRequested());
+  CPPUNIT_ASSERT(files.at(4)->isRequested());
+
+  std::vector<std::shared_ptr<RequestGroup>> single;
+  createRequestGroupForBitTorrent(single, option_, {},
+                                  A2_TEST_DIR "/single.torrent");
+  CPPUNIT_ASSERT(!single.at(0)->getOption()->defined(PREF_SELECT_FILE));
+  CPPUNIT_ASSERT(
+      single.at(0)->getDownloadContext()->getFirstFileEntry()->isRequested());
+
+  // A saved or manually specified selection always wins.
+  option_->put(PREF_SELECT_FILE, "4");
+  auto manual = create();
+  CPPUNIT_ASSERT_EQUAL(std::string("4"),
+                       manual->getOption()->get(PREF_SELECT_FILE));
+  CPPUNIT_ASSERT(
+      manual->getDownloadContext()->getFileEntries()[3]->isRequested());
+  CPPUNIT_ASSERT(
+      !manual->getDownloadContext()->getFileEntries()[1]->isRequested());
+}
+
+void DownloadHelperTest::testBtCachedMetadata()
+{
+  auto ctx = std::make_shared<DownloadContext>();
+  const auto torrent = fileFilterTorrent();
+  bittorrent::loadFromMemory(torrent, ctx, option_, "");
+  const auto hash = bittorrent::getInfoHashString(ctx);
+  const std::string dir = A2_TEST_OUT_DIR "/aria2_DownloadHelperTest";
+  File(dir).mkdirs();
+  const auto cache = dir + "/" + hash + ".torrent";
+  CPPUNIT_ASSERT(util::saveAs(cache, torrent, true));
+  option_->put(PREF_DIR, dir);
+  option_->put(PREF_ENABLE_RPC, A2_V_TRUE);
+  option_->put(PREF_BT_LOAD_SAVED_METADATA, A2_V_TRUE);
+  option_->put(PREF_BT_MIN_FILE_SIZE, "2MB");
+  for (bool pause : {false, true}) {
+    option_->put(PREF_PAUSE_METADATA, pause ? A2_V_TRUE : A2_V_FALSE);
+    std::vector<std::shared_ptr<RequestGroup>> groups;
+    createRequestGroupForUri(groups, option_, {"magnet:?xt=urn:btih:" + hash});
+    auto group = groups.at(0);
+    CPPUNIT_ASSERT_EQUAL(pause, group->isPauseRequested());
+    CPPUNIT_ASSERT_EQUAL(std::string("3"),
+                         group->getOption()->get(PREF_SELECT_FILE));
+  }
+  File(cache).remove();
+}
+
 void DownloadHelperTest::testCreateRequestGroupForBitTorrent()
 {
   std::vector<std::string> auxURIs{"http://alpha/file", "http://bravo/file",

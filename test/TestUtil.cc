@@ -33,6 +33,19 @@ void createFile(const std::string& path, size_t length)
   dw.truncate(length);
 }
 
+#ifdef ENABLE_BITTORRENT
+std::string fileFilterTorrent()
+{
+  // One piece spanning five files of 0, 1MB, 2MB, 1 byte and 1MB.
+  return "d4:infod5:filesld6:lengthi0e4:pathl1:aee"
+         "d6:lengthi1048576e4:pathl1:bee"
+         "d6:lengthi2097152e4:pathl1:cee"
+         "d6:lengthi1e4:pathl1:dee"
+         "d6:lengthi1048576e4:pathl1:eee"
+         "e4:name1:t12:piece lengthi8388608e6:pieces20:01234567890123456789ee";
+}
+#endif // ENABLE_BITTORRENT
+
 std::string readFile(const std::string& path)
 {
   std::stringstream ss;

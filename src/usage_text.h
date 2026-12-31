@@ -369,6 +369,12 @@
     "                              If several encryption methods are provided by a\n" \
     "                              peer, aria2 chooses the lowest one which satisfies\n" \
     "                              the given level.")
+#define TEXT_BT_MIN_FILE_SIZE                                            \
+  _(" --bt-min-file-size=SIZE      Skip files smaller than SIZE in multi-file\n" \
+    "                              torrents if at least one file qualifies.\n" \
+    "                              Use whole MB, e.g. 100MB (1MB = 1048576 B).\n" \
+    "                              0 disables filtering. --select-file takes\n" \
+    "                              precedence.")
 #define TEXT_BT_REQUIRE_CRYPTO                                          \
   _(" --bt-require-crypto[=true|false] If true is given, aria2 doesn't accept and\n" \
     "                              establish connection with legacy BitTorrent\n" \

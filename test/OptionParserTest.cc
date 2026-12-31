@@ -27,6 +27,7 @@ class OptionParserTest : public CppUnit::TestFixture {
   CPPUNIT_TEST(testParseDefaultValues);
 #ifdef ENABLE_BITTORRENT
   CPPUNIT_TEST(testImmediateRemovalOption);
+  CPPUNIT_TEST(testBtMinFileSize);
 #endif // ENABLE_BITTORRENT
   CPPUNIT_TEST(testParseArg);
   CPPUNIT_TEST(testParse);
@@ -78,6 +79,7 @@ public:
   void testParseDefaultValues();
 #ifdef ENABLE_BITTORRENT
   void testImmediateRemovalOption();
+  void testBtMinFileSize();
 #endif // ENABLE_BITTORRENT
   void testParseArg();
   void testParse();
@@ -153,6 +155,29 @@ void OptionParserTest::testParseDefaultValues()
 }
 
 #ifdef ENABLE_BITTORRENT
+void OptionParserTest::testBtMinFileSize()
+{
+  const auto pref = PREF_BT_MIN_FILE_SIZE;
+  const auto handler = OptionParser::getInstance()->find(pref);
+  CPPUNIT_ASSERT(handler);
+  CPPUNIT_ASSERT_EQUAL(std::string("0"), handler->getDefaultValue());
+  CPPUNIT_ASSERT(handler->getInitialOption());
+  CPPUNIT_ASSERT(handler->getChangeGlobalOption());
+  CPPUNIT_ASSERT(handler->getChangeOptionForReserved());
+
+  Option option;
+  handler->parse(option, "0MB");
+  CPPUNIT_ASSERT_EQUAL(std::string("0"), option.get(pref));
+  handler->parse(option, "0100MB");
+  CPPUNIT_ASSERT_EQUAL(std::string("100MB"), option.get(pref));
+  handler->parse(option, "8796093022207MB");
+  for (auto value : {"", "-1MB", "+1MB", " ", "1.2MB", "2GB", "MB", "1KB", "1M",
+                     "1mb", "1", "9223372036854775808MB", "8796093022208MB"}) {
+    CPPUNIT_ASSERT_THROW(handler->parse(option, value), Exception);
+  }
+  CPPUNIT_ASSERT_EQUAL(std::string("8796093022207MB"), option.get(pref));
+}
+
 void OptionParserTest::testImmediateRemovalOption()
 {
   auto pref = PREF_BT_REMOVE_UNSELECTED_FILE_IMMEDIATELY;

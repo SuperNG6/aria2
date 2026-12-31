@@ -525,6 +525,7 @@ PrefPtr PREF_DHT_ENTRY_POINT6 = makePref("dht-entry-point6");
 PrefPtr PREF_DHT_FILE_PATH6 = makePref("dht-file-path6");
 // values: plain | arc4
 PrefPtr PREF_BT_MIN_CRYPTO_LEVEL = makePref("bt-min-crypto-level");
+PrefPtr PREF_BT_MIN_FILE_SIZE = makePref("bt-min-file-size");
 // values:: true | false
 PrefPtr PREF_BT_REQUIRE_CRYPTO = makePref("bt-require-crypto");
 // values: 1*digit

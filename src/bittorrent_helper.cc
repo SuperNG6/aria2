@@ -528,6 +528,48 @@ void processRootDictionary(const std::shared_ptr<DownloadContext>& ctx,
 }
 } // namespace
 
+bool applyMinFileSize(Option& option, const DownloadContext& dctx)
+{
+  // The option handler stores whole MB and checks the byte limit.
+  const int64_t threshold =
+      option.getAsLLInt(PREF_BT_MIN_FILE_SIZE) * BT_FILE_SIZE_UNIT;
+  const auto& files = dctx.getFileEntries();
+  if (threshold <= 0 || option.defined(PREF_SELECT_FILE) || files.size() < 2 ||
+      !dctx.hasAttribute(CTX_ATTR_BT)) {
+    return false;
+  }
+
+  // Use ordinary 1-based select-file ranges so RPC, piece selection and
+  // saved sessions all see the same result.
+  auto keep = [&](size_t i) {
+    return files[i]->isRequested() && files[i]->getLength() >= threshold;
+  };
+  bool excluded = false;
+  std::string ranges;
+  for (size_t i = 0; i < files.size(); ++i) {
+    if (!keep(i)) {
+      excluded = excluded || files[i]->isRequested();
+      continue;
+    }
+    auto first = i;
+    while (i + 1 < files.size() && keep(i + 1)) {
+      ++i;
+    }
+    if (!ranges.empty()) {
+      ranges += ',';
+    }
+    ranges += util::itos(first + 1);
+    if (i != first) {
+      ranges += "-" + util::itos(i + 1);
+    }
+  }
+  if (!excluded || ranges.empty()) {
+    return false;
+  }
+  option.put(PREF_SELECT_FILE, ranges);
+  return true;
+}
+
 void load(const std::string& torrentFile,
           const std::shared_ptr<DownloadContext>& ctx,
           const std::shared_ptr<Option>& option,

@@ -477,6 +477,9 @@ extern PrefPtr PREF_DHT_ENTRY_POINT6;
 extern PrefPtr PREF_DHT_FILE_PATH6;
 // values: plain | arc4
 extern PrefPtr PREF_BT_MIN_CRYPTO_LEVEL;
+// values: 0 | 1*digit MB
+extern PrefPtr PREF_BT_MIN_FILE_SIZE;
+constexpr int64_t BT_FILE_SIZE_UNIT = 1 << 20;
 // values:: true | false
 extern PrefPtr PREF_BT_REQUIRE_CRYPTO;
 // values: 1*digit
