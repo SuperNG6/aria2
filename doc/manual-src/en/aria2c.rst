@@ -794,6 +794,28 @@ BitTorrent Specific Options
   one which satisfies the given level.
   Default: ``plain``
 
+.. option:: --bt-min-file-size=<SIZE>
+
+  Skip small files in multi-file BitTorrent downloads. For example,
+  ``aria2c --bt-min-file-size=100MB movie.torrent`` selects a 700MB video
+  and skips a 2MB sample. A file of exactly 100MB stays selected.
+  If all files are smaller than the threshold, aria2 keeps them all.
+  Single-file downloads are unchanged.
+
+  Use a whole number followed by uppercase ``MB`` (1MB = 1,048,576 bytes).
+  The smallest positive value is ``1MB``. Both ``0`` and ``0MB`` disable the
+  filter. Default: ``0``
+
+  For magnet links and remote torrent files, aria2 waits for the file
+  list and applies the filter before downloading the contents. Once aria2
+  has accepted the request, you can close the RPC client. An explicit
+  :option:`--select-file` takes precedence, including when restoring a
+  saved session. You can select a smaller file later.
+
+  Pieces may span file boundaries, so aria2 may still download parts of
+  skipped files. Filtering leaves :option:`--bt-remove-unselected-file`
+  and :option:`--bt-remove-unselected-file-immediately` unchanged.
+
 .. option:: --bt-prioritize-piece=head[=<SIZE>],tail[=<SIZE>]
 
   Try to download first and last pieces of each file first. This is
@@ -807,12 +829,10 @@ BitTorrent Specific Options
 
 .. option:: --bt-remove-unselected-file [true|false]
 
-   Removes the unselected files when download is completed in
-   BitTorrent. To select files, use
-   :option:`--select-file` option. If it is
-   not used, all files are assumed to be selected. Please use this
-   option with care because it will actually remove files from your
-   disk.
+   Remove unselected files when a BitTorrent download finishes.
+   This applies to both :option:`--select-file` and
+   :option:`--bt-min-file-size`. Use this option with care because it can
+   remove files that already existed at those paths.
    Default: ``false``
 
 .. option:: --bt-remove-unselected-file-immediately [true|false]
@@ -1180,7 +1200,8 @@ RPC Options
   file. (2) downloading torrent metadata using magnet link. (3)
   downloading metalink file.  These metadata downloads will generate
   downloads using their metadata. This option pauses these subsequent
-  downloads. This option is effective only when
+  downloads, including magnet downloads that use saved metadata.
+  This option is effective only when
   :option:`--enable-rpc=true <--enable-rpc>` is given.
   Default: ``false``
 
@@ -2246,6 +2267,7 @@ of URIs. These optional lines must start with white space(s).
   * :option:`bt-max-peers <--bt-max-peers>`
   * :option:`bt-metadata-only <--bt-metadata-only>`
   * :option:`bt-min-crypto-level <--bt-min-crypto-level>`
+  * :option:`bt-min-file-size <--bt-min-file-size>`
   * :option:`bt-prioritize-piece <--bt-prioritize-piece>`
   * :option:`bt-remove-unselected-file <--bt-remove-unselected-file>`
   * :option:`bt-remove-unselected-file-immediately
@@ -3012,10 +3034,9 @@ For information on the *secret* parameter, see :ref:`rpc_auth`.
     in :func:`aria2.tellStatus` also includes partially completed pieces.
 
   ``selected``
-    ``true`` if this file is selected by :option:`--select-file` option. If
-    :option:`--select-file` is not specified or this is single-file torrent or
-    not a torrent download at all, this value is always ``true``. Otherwise
-    ``false``.
+    ``true`` if this file is selected for download. In multi-file torrents,
+    :option:`--select-file` and :option:`--bt-min-file-size` can exclude files,
+    which then have the value ``false``.
 
   ``uris``
     Returns a list of URIs for this file. The element type is the same struct
@@ -3415,7 +3436,20 @@ For information on the *secret* parameter, see :ref:`rpc_auth`.
   * :option:`max-download-limit <--max-download-limit>`
   * :option:`max-upload-limit <-u>`
 
-  This method returns ``OK`` for success.
+  Passing ``{"bt-min-file-size":"100MB"}`` filters the currently selected
+  files once. aria2 keeps the selection if none of those files qualifies.
+  A value of ``"0"`` leaves the selection intact. To restore files, use
+  ``select-file``, which takes precedence in the same request.
+
+  Filtering restarts an active download only if its selection changes.
+  Paused downloads stay paused. If metadata is still downloading, aria2
+  applies the threshold once the file list arrives. To avoid interrupting
+  seeding, integrity checks or pending changes, aria2 rejects automatic
+  selection changes during those operations.
+
+  This method returns ``OK`` when aria2 accepts the request. A restart may
+  still be in progress. Check :func:`aria2.getFiles` for the resulting
+  selection.
 
   The following examples set the :option:`max-download-limit
   <--max-download-limit>` option to ``20K`` for the download
@@ -3588,6 +3622,11 @@ For information on the *secret* parameter, see :ref:`rpc_auth`.
 
   ``enabledFeatures``
     List of enabled features. Each feature is given as a string.
+    The exact entry ``BitTorrent File Filter`` identifies support for
+    :option:`--bt-min-file-size`. It also appears in ``aria2c --version``.
+    :func:`aria2.getGlobalOption` reports the current default as a string
+    such as ``"100MB"`` or ``"0"``. Changing that default affects new downloads
+    only.
 
   **JSON-RPC Example**
   ::

@@ -639,9 +639,8 @@ struct FileData {
    */
   int64_t completedLength;
   /**
-   * true if this file is selected by ``select-file`` option. If
-   * ``select-file`` is not specified or this is single torrent or no
-   * torrent download, this value is always true.
+   * true if this file is selected for download. In multi-file torrents,
+   * ``select-file`` or ``bt-min-file-size`` can exclude files.
    */
   bool selected;
   /**
