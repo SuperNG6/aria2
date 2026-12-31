@@ -23,6 +23,7 @@
 #include "RpcMethodFactory.h"
 #ifdef ENABLE_BITTORRENT
 #  include "BtRegistry.h"
+#  include "BtCheckIntegrityEntry.h"
 #  include "BtRuntime.h"
 #  include "bittorrent_helper.h"
 #endif // ENABLE_BITTORRENT
@@ -44,6 +45,8 @@ class RpcMethodTest : public CppUnit::TestFixture {
   CPPUNIT_TEST(testAddUri_withBadPosition);
 #ifdef ENABLE_BITTORRENT
   CPPUNIT_TEST(testAddTorrent);
+  CPPUNIT_TEST(testBtMinFileSize);
+  CPPUNIT_TEST(testBtMinFileSizeActive);
   CPPUNIT_TEST(testAddTorrent_withoutTorrent);
   CPPUNIT_TEST(testAddTorrent_notBase64Torrent);
   CPPUNIT_TEST(testAddTorrent_withPosition);
@@ -115,6 +118,8 @@ public:
   void testAddUri_withBadPosition();
 #ifdef ENABLE_BITTORRENT
   void testAddTorrent();
+  void testBtMinFileSize();
+  void testBtMinFileSizeActive();
   void testAddTorrent_withoutTorrent();
   void testAddTorrent_notBase64Torrent();
   void testAddTorrent_withPosition();
@@ -389,6 +394,110 @@ RpcRequest createAddTorrentReq()
   return req;
 }
 } // namespace
+
+namespace {
+int changeSelection(DownloadEngine* e, const RequestGroup& group,
+                    const std::string& size, const std::string& files = "")
+{
+  auto req = createReq(ChangeOptionRpcMethod::getMethodName());
+  req.params->append(GroupId::toHex(group.getGID()));
+  auto options = Dict::g();
+  if (!size.empty()) {
+    options->put(PREF_BT_MIN_FILE_SIZE->k, size);
+  }
+  if (!files.empty()) {
+    options->put(PREF_SELECT_FILE->k, files);
+  }
+  req.params->append(std::move(options));
+  return ChangeOptionRpcMethod().execute(std::move(req), e).code;
+}
+} // namespace
+
+void RpcMethodTest::testBtMinFileSize()
+{
+  auto pref = PREF_BT_MIN_FILE_SIZE;
+  auto add = createReq(AddTorrentRpcMethod::getMethodName());
+  add.params->append(fileFilterTorrent());
+  add.params->append(List::g());
+  auto opts = Dict::g();
+  opts->put(pref->k, "2MB");
+  add.params->append(std::move(opts));
+  auto res = AddTorrentRpcMethod().execute(std::move(add), e_.get());
+  CPPUNIT_ASSERT_EQUAL(0, res.code);
+  auto group = *e_->getRequestGroupMan()->getReservedGroups().begin();
+  group->setPauseRequested(true);
+  auto get = createReq(GetOptionRpcMethod::getMethodName());
+  get.params->append(GroupId::toHex(group->getGID()));
+  res = GetOptionRpcMethod().execute(std::move(get), e_.get());
+  CPPUNIT_ASSERT_EQUAL(0, res.code);
+  auto result = downcast<Dict>(res.param);
+  CPPUNIT_ASSERT_EQUAL(std::string("2MB"), getString(result, pref->k));
+  CPPUNIT_ASSERT_EQUAL(std::string("3"),
+                       getString(result, PREF_SELECT_FILE->k));
+
+  auto change = [&](const std::string& size, const std::string& files) {
+    return changeSelection(e_.get(), *group, size, files);
+  };
+  const auto& files = group->getDownloadContext()->getFileEntries();
+  CPPUNIT_ASSERT_EQUAL(0, change("0", ""));
+  CPPUNIT_ASSERT(!files[1]->isRequested());
+  CPPUNIT_ASSERT_EQUAL(0, change("2MB", "2"));
+  CPPUNIT_ASSERT(!files[2]->isRequested());
+  CPPUNIT_ASSERT(files[1]->isRequested());
+  CPPUNIT_ASSERT_EQUAL(0, change("2MB", ""));
+  CPPUNIT_ASSERT(!files[2]->isRequested());
+  CPPUNIT_ASSERT(files[1]->isRequested());
+  CPPUNIT_ASSERT_EQUAL(0, change("", "2-3"));
+  CPPUNIT_ASSERT(files[2]->isRequested() && files[1]->isRequested());
+  CPPUNIT_ASSERT_EQUAL(0, change("2MB", ""));
+  CPPUNIT_ASSERT(files[2]->isRequested() && !files[1]->isRequested());
+  CPPUNIT_ASSERT(group->isPauseRequested());
+
+  auto bad = createAddTorrentReq();
+  opts = Dict::g();
+  opts->put(pref->k, Integer::g(-1));
+  bad.params->append(std::move(opts));
+  CPPUNIT_ASSERT_EQUAL(
+      1, AddTorrentRpcMethod().execute(std::move(bad), e_.get()).code);
+}
+
+void RpcMethodTest::testBtMinFileSizeActive()
+{
+  std::vector<std::shared_ptr<RequestGroup>> groups;
+  createRequestGroupForBitTorrent(groups, option_, {}, "", fileFilterTorrent());
+  auto group = groups.at(0);
+  e_->getRequestGroupMan()->addReservedGroup(group);
+  group->setState(RequestGroup::STATE_ACTIVE);
+  auto change = [&](const std::string& size) {
+    return changeSelection(e_.get(), *group, size);
+  };
+  for (auto size : {"0", "3MB"}) {
+    CPPUNIT_ASSERT_EQUAL(0, change(size));
+    CPPUNIT_ASSERT(!group->isPauseRequested());
+    CPPUNIT_ASSERT(!group->getPendingOption());
+  }
+  e_->setCheckIntegrityMan(make_unique<CheckIntegrityMan>());
+  auto& checks = e_->getCheckIntegrityMan();
+  checks->pushEntry(make_unique<BtCheckIntegrityEntry>(group.get()));
+  CPPUNIT_ASSERT_EQUAL(1, change("2MB"));
+  checks->pickNext();
+  CPPUNIT_ASSERT_EQUAL(1, change("2MB"));
+  checks->dropPickedEntry();
+  CPPUNIT_ASSERT(!group->isPauseRequested());
+
+  CPPUNIT_ASSERT_EQUAL(0, change("2MB"));
+  CPPUNIT_ASSERT(group->isPauseRequested() && group->isRestartRequested());
+  CPPUNIT_ASSERT_EQUAL(std::string("3"),
+                       group->getPendingOption()->get(PREF_SELECT_FILE));
+  // A user pause cancels auto-resume. A pending manual change wins.
+  CPPUNIT_ASSERT(pauseRequestGroup(group, false, false));
+  CPPUNIT_ASSERT(group->isPauseRequested() && !group->isRestartRequested());
+  CPPUNIT_ASSERT_EQUAL(0, changeSelection(e_.get(), *group, "", "2"));
+  CPPUNIT_ASSERT_EQUAL(1, change("2MB"));
+  CPPUNIT_ASSERT_EQUAL(std::string("2"),
+                       group->getPendingOption()->get(PREF_SELECT_FILE));
+  CPPUNIT_ASSERT(group->isPauseRequested() && !group->isRestartRequested());
+}
 
 void RpcMethodTest::testAddTorrent()
 {
@@ -964,13 +1073,20 @@ void RpcMethodTest::testGetVersion()
   CPPUNIT_ASSERT_EQUAL(std::string(PACKAGE_VERSION),
                        getString(resParams, "version"));
   const List* featureList = downcast<List>(resParams->get("enabledFeatures"));
+  bool filter = false;
   std::string features;
   for (auto i = featureList->begin(); i != featureList->end(); ++i) {
     const String* s = downcast<String>(*i);
+    filter = filter || s->s() == "BitTorrent File Filter";
     features += s->s();
     features += ", ";
   }
   CPPUNIT_ASSERT_EQUAL(featureSummary() + ", ", features);
+#ifdef ENABLE_BITTORRENT
+  CPPUNIT_ASSERT(filter);
+#else
+  CPPUNIT_ASSERT(!filter);
+#endif
 }
 
 void RpcMethodTest::testGatherStoppedDownload()

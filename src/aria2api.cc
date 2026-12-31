@@ -450,6 +450,9 @@ int changeOption(Session* session, A2Gid gid, const KeyVals& options)
       else {
         apiGatherChangeableOptionForReserved(&option, options,
                                              OptionParser::getInstance());
+#ifdef ENABLE_BITTORRENT
+        bittorrent::applyMinFileSize(option, *group->getDownloadContext());
+#endif // ENABLE_BITTORRENT
       }
     }
     catch (RecoverableException& err) {

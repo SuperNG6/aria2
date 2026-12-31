@@ -1107,10 +1107,31 @@ RemoveDownloadResultRpcMethod::process(const RpcRequest& req, DownloadEngine* e)
 }
 
 namespace {
-void validateFileSelection(const RequestGroup& group, const Option& option)
+void prepareFileSelection(const RequestGroup& group, Option& option,
+                          DownloadEngine* e)
 {
 #ifdef ENABLE_BITTORRENT
   const auto& dctx = group.getDownloadContext();
+  if (option.defined(PREF_BT_MIN_FILE_SIZE) &&
+      bittorrent::applyMinFileSize(option, *dctx) &&
+      group.getState() == RequestGroup::STATE_ACTIVE) {
+    // The request may arrive after the user's preview has become stale.
+    if (group.getPendingOption()) {
+      throw DL_ABORT_EX("An option change is already pending.");
+    }
+    const auto& checks = e->getCheckIntegrityMan();
+    auto matches = [&group](const CheckIntegrityEntry& entry) {
+      return entry.getRequestGroup() == &group;
+    };
+    if (group.isSeeder() ||
+        (checks && (checks->isPicked(matches) || checks->isQueued(matches)))) {
+      throw DL_ABORT_EX("Cannot filter files while seeding or verifying.");
+    }
+    if (group.isHaltRequested() && !group.isPauseRequested()) {
+      throw DL_ABORT_EX("Cannot filter files while stopping.");
+    }
+  }
+
   if (!option.defined(PREF_SELECT_FILE) ||
       !group.getOption()->getAsBool(
           PREF_BT_REMOVE_UNSELECTED_FILE_IMMEDIATELY) ||
@@ -1142,13 +1163,22 @@ std::unique_ptr<ValueBase> ChangeOptionRpcMethod::process(const RpcRequest& req,
     if (group->getState() == RequestGroup::STATE_ACTIVE) {
       pendingOption = std::make_shared<Option>();
       gatherChangeableOption(&option, pendingOption.get(), optsParam);
-      validateFileSelection(*group, *pendingOption);
+      prepareFileSelection(*group, *pendingOption, e);
+      // A metadata download needs only the threshold for its future child.
+      // Other no-op filters must not interrupt an active download either.
+      if (pendingOption->defined(PREF_BT_MIN_FILE_SIZE) &&
+          !pendingOption->defined(PREF_SELECT_FILE)) {
+        option.put(PREF_BT_MIN_FILE_SIZE,
+                   pendingOption->get(PREF_BT_MIN_FILE_SIZE));
+        pendingOption->removeLocal(PREF_BT_MIN_FILE_SIZE);
+      }
       if (!pendingOption->emptyLocal()) {
         group->setPendingOption(pendingOption);
         // pauseRequestGroup() may fail if group has been told to
         // stop/pause already.  In that case, we can still apply the
         // pending options on pause.
-        if (pauseRequestGroup(group, false, false)) {
+        if (!group->isPauseRequested() &&
+            pauseRequestGroup(group, false, false)) {
           group->setRestartRequested(true);
           e->setRefreshInterval(std::chrono::milliseconds(0));
         }
@@ -1156,7 +1186,7 @@ std::unique_ptr<ValueBase> ChangeOptionRpcMethod::process(const RpcRequest& req,
     }
     else {
       gatherChangeableOptionForReserved(&option, optsParam);
-      validateFileSelection(*group, option);
+      prepareFileSelection(*group, option, e);
     }
     changeOption(group, option, e);
   }
@@ -1553,6 +1583,16 @@ std::unique_ptr<ValueBase> NoSuchMethodRpcMethod::process(const RpcRequest& req,
 bool pauseRequestGroup(const std::shared_ptr<RequestGroup>& group,
                        bool reserved, bool forcePause)
 {
+  // A user pause during an automatic size-filter restart takes ownership
+  // of that pause. Still let forcePause escalate the halt below.
+  if (!reserved && group->isRestartRequested() && group->isPauseRequested() &&
+      group->getPendingOption() &&
+      group->getPendingOption()->defined(PREF_BT_MIN_FILE_SIZE)) {
+    group->setRestartRequested(false);
+    if (!forcePause) {
+      return true;
+    }
+  }
   if ((reserved && !group->isPauseRequested()) ||
       (!reserved && !group->isForceHaltRequested() &&
        ((forcePause && group->isHaltRequested() && group->isPauseRequested()) ||

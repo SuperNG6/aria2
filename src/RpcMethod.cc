@@ -126,8 +126,10 @@ void gatherOption(InputIterator first, InputIterator last, Pred pred,
     if (opval) {
       handler->parse(*option, opval->s());
     }
-    else if (util::startsWith(optionName, "bt-tracker-proxy")) {
-      // Silently ignoring a bad proxy value could send an announce directly.
+    else if (pref == PREF_BT_MIN_FILE_SIZE ||
+             util::startsWith(optionName, "bt-tracker-proxy")) {
+      // Do not silently fall back to default file selection or a direct
+      // announce.
       throw DL_ABORT_EX(optionName + " requires a string");
     }
     else if (handler->getCumulative()) {
@@ -192,6 +194,9 @@ void RpcMethod::gatherChangeableOption(Option* option, Option* pendingOption,
     const auto opval = downcast<String>((*first).second);
     if (opval) {
       handler->parse(*dst, opval->s());
+    }
+    else if (pref == PREF_BT_MIN_FILE_SIZE) {
+      throw DL_ABORT_EX(optionName + " requires a string");
     }
     else if (handler->getCumulative()) {
       // header and index-out option can take array as value
