@@ -815,9 +815,10 @@ BitTorrent Specific Options
   :option:`--save-session` records the effective threshold, including
   ``0``, even while aria2 is fetching metadata. Changing the default
   therefore leaves these downloads unchanged. If :option:`--input-file <-i>`
-  and :option:`--save-session` use the same path, aria2 treats entries
-  with a GID and no threshold as older downloads and disables filtering
-  for them. Other input entries inherit the default unless overridden.
+  and :option:`--save-session` refer to the same existing file, aria2 treats
+  entries with a GID and no threshold as older downloads and disables
+  filtering for them. Other input entries inherit the default unless
+  overridden.
 
   Pieces may span file boundaries, so aria2 may still download parts of
   skipped files. Filtering leaves :option:`--bt-remove-unselected-file`
@@ -3460,7 +3461,8 @@ For information on the *secret* parameter, see :ref:`rpc_auth`.
 
   This method returns ``OK`` when aria2 accepts the request. A restart may
   still be in progress. Check :func:`aria2.getFiles` for the resulting
-  selection.
+  selection. A session saved during that restart records the accepted
+  selection and whether the user requested a pause.
 
   The following examples set the :option:`max-download-limit
   <--max-download-limit>` option to ``20K`` for the download

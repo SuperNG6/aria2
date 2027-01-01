@@ -16,6 +16,7 @@ class FileTest : public CppUnit::TestFixture {
   CPPUNIT_TEST_SUITE(FileTest);
   CPPUNIT_TEST(testExists);
   CPPUNIT_TEST(testIsFile);
+  CPPUNIT_TEST(testIsSameFile);
   CPPUNIT_TEST(testIsDir);
   CPPUNIT_TEST(testRemove);
   CPPUNIT_TEST(testSize);
@@ -32,6 +33,7 @@ public:
 
   void testExists();
   void testIsFile();
+  void testIsSameFile();
   void testIsDir();
   void testRemove();
   void testSize();
@@ -66,6 +68,15 @@ void FileTest::testIsFile()
 
   File d1(A2_TEST_DIR);
   CPPUNIT_ASSERT(!d1.isFile());
+}
+
+void FileTest::testIsSameFile()
+{
+  File f(A2_TEST_DIR "/FileTest.cc");
+  CPPUNIT_ASSERT(f.isSameFile(A2_TEST_DIR "/./FileTest.cc"));
+  CPPUNIT_ASSERT(!f.isSameFile(A2_TEST_DIR "/TestUtil.cc"));
+  CPPUNIT_ASSERT(!f.isSameFile(A2_TEST_DIR "/NonExistentFile"));
+  CPPUNIT_ASSERT(!File(A2_TEST_DIR).isSameFile(A2_TEST_DIR "/."));
 }
 
 void FileTest::testIsDir()

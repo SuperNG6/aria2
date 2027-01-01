@@ -83,6 +83,12 @@ public:
   bool isFile();
 
   /**
+   * Tests whether this name and the other name refer to the same existing
+   * regular file, following symbolic links.
+   */
+  bool isSameFile(const std::string& other);
+
+  /**
    * Tests whether the file denoted by name is a directory.
    */
   bool isDir();

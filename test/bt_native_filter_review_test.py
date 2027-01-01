@@ -93,6 +93,40 @@ class NativeFilterReviewTest(base.FileSelectionTest):
         self.assertEqual([1, 3], self.selection(base.GID))
         self.assertEqual("0", self.rpc("getOption", base.GID)["bt-min-file-size"])
 
+    def test_review_legacy_session_path_alias_preserves_filter_and_pause(self):
+        digest, uri = self.magnet()
+        session = self.root / "session"
+        (self.root / f"{digest}.torrent").write_bytes(self.torrent.read_bytes())
+        for select, paused, chosen in ((" select-file=1,3\n", False, [1, 3]),
+                                       ("", False, [1, 2, 3]),
+                                       ("", True, [1, 2, 3])):
+            with self.subTest(selection=select, paused=paused):
+                pause = " pause=true\n" if paused else ""
+                session.write_text(
+                    f"{uri}\n gid={base.GID}\n pause-metadata=true\n{select}{pause}")
+                self.client("--input-file=./session", "--bt-load-saved-metadata=true",
+                            "--bt-min-file-size=1MB")
+                try:
+                    self.assertEqual("1MB", self.rpc("getGlobalOption")["bt-min-file-size"])
+                    threshold = self.rpc("getOption", base.GID)["bt-min-file-size"]
+                    status = self.rpc("tellStatus", base.GID)["status"]
+                    self.assertEqual(("0", chosen, paused),
+                                     (threshold, self.selection(base.GID),
+                                      status == "paused"))
+                    if not paused:
+                        self.assertIn(status, ("waiting", "active"))
+                finally:
+                    self.stop(self.proc)
+
+        # A separate import with a GID must inherit the new default even
+        # when another session file already exists in the same directory.
+        (self.root / "import").write_text(
+            f"{self.torrent}\n gid={base.GID}\n pause=true\n")
+        self.client("--input-file=import", "--bt-min-file-size=1MB")
+        self.assertEqual("1MB", self.rpc("getOption", base.GID)["bt-min-file-size"])
+        self.assertEqual([2, 3], self.selection(base.GID))
+        self.assertEqual("paused", self.rpc("tellStatus", base.GID)["status"])
+
     def test_review_pending_magnet_global_change_and_uncached_restore(self):
         self.seed()
         _, uri = self.magnet()
@@ -333,6 +367,57 @@ class NativeFilterReviewTest(base.FileSelectionTest):
         self.assertEqual([2, 3], self.selection(gid))
         self.assertEqual("tail=16K", self.rpc("getOption", gid)["bt-prioritize-piece"])
 
+    def check_pending_filter_snapshot(self, manual_pause):
+        gid = self.partial_download()
+        methods = [
+            {"methodName": "aria2.changeOption",
+             "params": ["token:local-test", gid, {"bt-min-file-size": "1MB"}]},
+            {"methodName": "aria2.changeOption",
+             "params": ["token:local-test", gid, {"bt-prioritize-piece": "tail=16K"}]},
+        ]
+        if manual_pause:
+            methods += [
+                {"methodName": "aria2.changeOption",
+                 "params": ["token:local-test", gid, {"select-file": "1,3"}]},
+                {"methodName": "aria2.pause", "params": ["token:local-test", gid]},
+            ]
+        methods += [{"methodName": "aria2.saveSession", "params": ["token:local-test"]}]
+        responses = self.multicall(methods)
+        expected = [["OK"], ["OK"]]
+        if manual_pause:
+            expected += [["OK"], [gid]]
+        self.assertEqual(expected + [["OK"]], responses)
+
+        # Preserve the exact snapshot taken inside the RPC call, before
+        # the event loop can apply its pending options. Shutdown may write
+        # a later snapshot; deliberately restore the earlier one instead.
+        snapshot = (self.root / "session").read_text()
+        options = dict(line.strip().split("=", 1) for line in snapshot.splitlines()
+                       if line.startswith(" "))
+        self.assertEqual(
+            ("1MB", "1,3" if manual_pause else "2-3", "tail=16K", manual_pause),
+            (options.get("bt-min-file-size"), options.get("select-file"),
+             options.get("bt-prioritize-piece"), options.get("pause") == "true"))
+
+        (self.root / "snapshot").write_text(snapshot)
+        self.tracker.peers = b""
+        self.stop(self.proc)
+        self.client("--input-file=snapshot", "--bt-min-file-size=3MB")
+        self.assertEqual("1MB", self.rpc("getOption", gid)["bt-min-file-size"])
+        self.assertEqual("tail=16K", self.rpc("getOption", gid)["bt-prioritize-piece"])
+        self.assertEqual([1, 3] if manual_pause else [2, 3], self.selection(gid))
+        status = self.rpc("tellStatus", gid)["status"]
+        if manual_pause:
+            self.assertEqual("paused", status)
+        else:
+            self.assertIn(status, ("waiting", "active"))
+
+    def test_review_pending_filter_snapshot_resumes_download(self):
+        self.check_pending_filter_snapshot(False)
+
+    def test_review_pending_filter_snapshot_retains_manual_pause_and_selection(self):
+        self.check_pending_filter_snapshot(True)
+
     def test_review_explicit_zero_manual_priority_and_invalid_threshold(self):
         self.client("--bt-min-file-size=1MB")
         gid = self.add_torrent({"pause": "true", "bt-min-file-size": "0"})
@@ -358,5 +443,9 @@ if __name__ == "__main__":
     if len(sys.argv) > 1:
         suite = unittest.TestSuite(NativeFilterReviewTest(name) for name in names
                                    if any(s in name for s in sys.argv[1:]))
+    if not suite.countTestCases():
+        print("No native filter review tests matched the requested names.",
+              file=sys.stderr)
+        sys.exit(2)
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     sys.exit(not result.wasSuccessful())

@@ -184,9 +184,13 @@ std::shared_ptr<MetadataInfo> createMetadataInfoDataOnly()
 namespace {
 bool isLegacySessionEntry(const Option& option, const Option& entry)
 {
-  return entry.defined(PREF_GID) && !entry.defined(PREF_BT_MIN_FILE_SIZE) &&
-         !option.blank(PREF_SAVE_SESSION) &&
-         option.get(PREF_INPUT_FILE) == option.get(PREF_SAVE_SESSION);
+  if (!entry.defined(PREF_GID) || entry.defined(PREF_BT_MIN_FILE_SIZE) ||
+      option.blank(PREF_INPUT_FILE) || option.blank(PREF_SAVE_SESSION)) {
+    return false;
+  }
+  const auto& input = option.get(PREF_INPUT_FILE);
+  const auto& output = option.get(PREF_SAVE_SESSION);
+  return input == output || File(input).isSameFile(output);
 }
 } // namespace
 
