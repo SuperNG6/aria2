@@ -311,6 +311,22 @@ class FileSelectionTest(unittest.TestCase):
         )
         self.assert_selected_files(GID)
 
+    def test_manual_selection_survives_size_filter_session(self):
+        self.client("--pause=true", "--bt-min-file-size=1MB", f"--gid={GID}",
+                    str(self.torrent))
+        self.assertEqual(["false", "true", "true"],
+                         [f["selected"] for f in self.rpc("getFiles", GID)])
+        # Select the small file again and exclude a large one. Replaying the
+        # session must preserve both choices, even with a new global default.
+        self.rpc("changeOption", GID, {"select-file": "1,3"})
+        self.stop(self.proc)
+        self.client("--bt-min-file-size=2MB", "--input-file=session")
+        task = self.rpc("tellStatus", GID)
+        self.assertEqual("paused", task["status"])
+        self.assertEqual(["true", "false", "true"],
+                         [f["selected"] for f in task["files"]])
+        self.assertEqual("1MB", self.rpc("getOption", GID)["bt-min-file-size"])
+
     def test_existing_unselected_is_read_only(self):
         self.download.mkdir()
         self.middle.write_bytes(b"unrelated content")
