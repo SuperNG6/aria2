@@ -358,15 +358,36 @@ void DownloadHelperTest::testBtCachedMetadata()
                          group->getOption()->get(PREF_SELECT_FILE));
   }
 
-  // Older sessions saved pause-metadata=true even after unpause.
+  // A new request is not a legacy record merely because the daemon
+  // loads and saves sessions using the same path.
+  const auto sessionPath = dir + "/session";
   option_->put(PREF_GID, "0000000000000001");
-  option_->put(PREF_INPUT_FILE, "session");
-  option_->put(PREF_SAVE_SESSION, "session");
+  option_->put(PREF_INPUT_FILE, sessionPath);
+  option_->put(PREF_SAVE_SESSION, sessionPath);
   option_->put(PREF_PAUSE_METADATA, A2_V_TRUE);
-  CPPUNIT_ASSERT(!create()->isPauseRequested());
-  option_->put(PREF_PAUSE, A2_V_TRUE);
   CPPUNIT_ASSERT(create()->isPauseRequested());
+  option_->removeLocal(PREF_GID);
 
+  // Only an entry lacking the threshold belongs to the legacy format.
+  // New pending metadata entries can acquire a cache before restoration.
+  for (bool legacy : {true, false}) {
+    for (bool pause : {false, true}) {
+      const auto session =
+          magnet + "\n gid=0000000000000001\n pause-metadata=true\n" +
+          (legacy ? "" : " bt-min-file-size=2MB\n") +
+          (pause ? " pause=true\n" : "");
+      CPPUNIT_ASSERT(util::saveAs(sessionPath, session, true));
+      std::vector<std::shared_ptr<RequestGroup>> restored;
+      createRequestGroupForUriList(restored, option_);
+      CPPUNIT_ASSERT_EQUAL((size_t)1, restored.size());
+      CPPUNIT_ASSERT_EQUAL(!legacy || pause,
+                           restored.front()->isPauseRequested());
+      CPPUNIT_ASSERT_EQUAL(std::string(legacy ? "0" : "2MB"),
+            restored.front()->getOption()->get(PREF_BT_MIN_FILE_SIZE));
+    }
+  }
+
+  File(sessionPath).remove();
   File(cache).remove();
   option_->put(PREF_PAUSE, A2_V_FALSE);
   auto pending = create();
