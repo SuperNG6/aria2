@@ -343,16 +343,35 @@ void DownloadHelperTest::testBtCachedMetadata()
   option_->put(PREF_ENABLE_RPC, A2_V_TRUE);
   option_->put(PREF_BT_LOAD_SAVED_METADATA, A2_V_TRUE);
   option_->put(PREF_BT_MIN_FILE_SIZE, "2MB");
+  const std::string magnet = "magnet:?xt=urn:btih:" + hash;
+  auto create = [&]() {
+    std::vector<std::shared_ptr<RequestGroup>> groups;
+    createRequestGroupForUri(groups, option_, {magnet});
+    return groups.at(0);
+  };
   for (bool pause : {false, true}) {
     option_->put(PREF_PAUSE_METADATA, pause ? A2_V_TRUE : A2_V_FALSE);
-    std::vector<std::shared_ptr<RequestGroup>> groups;
-    createRequestGroupForUri(groups, option_, {"magnet:?xt=urn:btih:" + hash});
-    auto group = groups.at(0);
+    auto group = create();
     CPPUNIT_ASSERT_EQUAL(pause, group->isPauseRequested());
+    CPPUNIT_ASSERT(!group->getOption()->getAsBool(PREF_PAUSE_METADATA));
     CPPUNIT_ASSERT_EQUAL(std::string("3"),
                          group->getOption()->get(PREF_SELECT_FILE));
   }
+
+  // Older sessions saved pause-metadata=true even after unpause.
+  option_->put(PREF_GID, "0000000000000001");
+  option_->put(PREF_INPUT_FILE, "session");
+  option_->put(PREF_SAVE_SESSION, "session");
+  option_->put(PREF_PAUSE_METADATA, A2_V_TRUE);
+  CPPUNIT_ASSERT(!create()->isPauseRequested());
+  option_->put(PREF_PAUSE, A2_V_TRUE);
+  CPPUNIT_ASSERT(create()->isPauseRequested());
+
   File(cache).remove();
+  option_->put(PREF_PAUSE, A2_V_FALSE);
+  auto pending = create();
+  CPPUNIT_ASSERT(!pending->isPauseRequested());
+  CPPUNIT_ASSERT(pending->getOption()->getAsBool(PREF_PAUSE_METADATA));
 }
 
 void DownloadHelperTest::testCreateRequestGroupForBitTorrent()

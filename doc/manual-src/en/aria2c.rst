@@ -1208,6 +1208,10 @@ RPC Options
   downloading metalink file.  These metadata downloads will generate
   downloads using their metadata. This option pauses these subsequent
   downloads, including magnet downloads that use saved metadata.
+  For BitTorrent, this pause applies once. After you resume the content
+  download, restoring a saved session will keep it running. When loading
+  an older magnet entry with a GID from the :option:`--save-session` path,
+  aria2 uses the saved pause state if the metadata is already cached.
   This option is effective only when
   :option:`--enable-rpc=true <--enable-rpc>` is given.
   Default: ``false``

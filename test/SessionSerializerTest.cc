@@ -122,6 +122,8 @@ void SessionSerializerTest::testSave()
   std::getline(ss, line);
   CPPUNIT_ASSERT_EQUAL(std::string(" dir=/tmp"), line);
   std::getline(ss, line);
+  CPPUNIT_ASSERT_EQUAL(std::string(" pause-metadata=false"), line);
+  std::getline(ss, line);
   CPPUNIT_ASSERT_EQUAL(uris[3], line);
   std::getline(ss, line);
   // local metalink download does not save meaningful GID

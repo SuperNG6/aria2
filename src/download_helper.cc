@@ -182,6 +182,14 @@ std::shared_ptr<MetadataInfo> createMetadataInfoDataOnly()
 #ifdef ENABLE_BITTORRENT
 
 namespace {
+bool isSessionEntry(const Option& option)
+{
+  return option.defined(PREF_GID) && !option.blank(PREF_SAVE_SESSION) &&
+         option.get(PREF_INPUT_FILE) == option.get(PREF_SAVE_SESSION);
+}
+} // namespace
+
+namespace {
 std::shared_ptr<RequestGroup>
 createBtRequestGroup(const std::string& metaInfoUri,
                      const std::shared_ptr<Option>& optionTemplate,
@@ -225,6 +233,10 @@ createBtRequestGroup(const std::string& metaInfoUri,
     rg->setPauseRequested(option->getAsBool(PREF_PAUSE));
   }
 
+  // Only the metadata parent decides whether to pause the new download.
+  // Subsequent sessions must use the content group's actual pause state.
+  option->put(PREF_PAUSE_METADATA, A2_V_FALSE);
+
   // Remove "metalink" from Accept Type list to avoid server from
   // responding Metalink file for web-seeding URIs.
   dctx->setAcceptMetalink(false);
@@ -265,9 +277,11 @@ createBtMagnetRequestGroup(const std::string& magnetLink,
         A2_LOG_NOTICE(fmt("BitTorrent metadata was loaded from %s",
                           torrentFilename.c_str()));
         rg->setMetadataInfo(createMetadataInfo(rg->getGroupId(), magnetLink));
-        // Cached metadata bypasses UTMetadataPostDownloadHandler.
+        // A cache hit skips UTMetadataPostDownloadHandler. Older sessions
+        // may still carry pause-metadata after the user resumed the content.
         if (optionTemplate->getAsBool(PREF_ENABLE_RPC) &&
-            optionTemplate->getAsBool(PREF_PAUSE_METADATA)) {
+            optionTemplate->getAsBool(PREF_PAUSE_METADATA) &&
+            !isSessionEntry(*optionTemplate)) {
           rg->setPauseRequested(true);
         }
         return rg;
@@ -542,16 +556,6 @@ bool createRequestGroupFromUriListParser(
     }
     auto requestOption = std::make_shared<Option>(*option);
     requestOption->remove(PREF_OUT);
-#ifdef ENABLE_BITTORRENT
-    // Older sessions did not record a threshold. Keep their files selected
-    // when a new default is enabled, without changing ordinary input lists.
-    if (tempOption.defined(PREF_GID) &&
-        !tempOption.defined(PREF_BT_MIN_FILE_SIZE) &&
-        !option->blank(PREF_SAVE_SESSION) &&
-        option->get(PREF_INPUT_FILE) == option->get(PREF_SAVE_SESSION)) {
-      requestOption->put(PREF_BT_MIN_FILE_SIZE, "0");
-    }
-#endif // ENABLE_BITTORRENT
     const auto& oparser = OptionParser::getInstance();
     for (size_t i = 1, len = option::countOption(); i < len; ++i) {
       auto pref = option::i2p(i);
@@ -560,6 +564,14 @@ bool createRequestGroupFromUriListParser(
         requestOption->put(pref, tempOption.get(pref));
       }
     }
+#ifdef ENABLE_BITTORRENT
+    // Older sessions did not record a threshold. Keep their files selected
+    // when a new default is enabled, without changing ordinary input lists.
+    if (isSessionEntry(*requestOption) &&
+        !tempOption.defined(PREF_BT_MIN_FILE_SIZE)) {
+      requestOption->put(PREF_BT_MIN_FILE_SIZE, "0");
+    }
+#endif // ENABLE_BITTORRENT
     // This does not throw exception because throwOnError = false.
     createRequestGroupForUri(result, requestOption, uris);
     if (num < result.size()) {
