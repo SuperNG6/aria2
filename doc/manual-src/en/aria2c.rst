@@ -812,6 +812,13 @@ BitTorrent Specific Options
   :option:`--select-file` takes precedence, including when restoring a
   saved session. You can select a smaller file later.
 
+  :option:`--save-session` records the effective threshold, including
+  ``0``, even while aria2 is fetching metadata. Changing the default
+  therefore leaves these downloads unchanged. If :option:`--input-file <-i>`
+  and :option:`--save-session` use the same path, aria2 treats entries
+  with a GID and no threshold as older downloads and disables filtering
+  for them. Other input entries inherit the default unless overridden.
+
   Pieces may span file boundaries, so aria2 may still download parts of
   skipped files. Filtering leaves :option:`--bt-remove-unselected-file`
   and :option:`--bt-remove-unselected-file-immediately` unchanged.

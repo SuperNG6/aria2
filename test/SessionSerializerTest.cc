@@ -15,6 +15,7 @@
 #include "FileEntry.h"
 #include "SelectEventPoll.h"
 #include "DownloadEngine.h"
+#include "util.h"
 
 namespace aria2 {
 
@@ -23,11 +24,19 @@ class SessionSerializerTest : public CppUnit::TestFixture {
   CPPUNIT_TEST_SUITE(SessionSerializerTest);
   CPPUNIT_TEST(testSave);
   CPPUNIT_TEST(testSaveErrorDownload);
+#ifdef ENABLE_BITTORRENT
+  CPPUNIT_TEST(testBtMinFileSize);
+  CPPUNIT_TEST(testLegacyBtMinFileSize);
+#endif // ENABLE_BITTORRENT
   CPPUNIT_TEST_SUITE_END();
 
 public:
   void testSave();
   void testSaveErrorDownload();
+#ifdef ENABLE_BITTORRENT
+  void testBtMinFileSize();
+  void testLegacyBtMinFileSize();
+#endif // ENABLE_BITTORRENT
 };
 
 CPPUNIT_TEST_SUITE_REGISTRATION(SessionSerializerTest);
@@ -154,5 +163,65 @@ void SessionSerializerTest::testSaveErrorDownload()
   std::getline(ss, line);
   CPPUNIT_ASSERT_EQUAL(std::string("http://error\t"), line);
 }
+
+#ifdef ENABLE_BITTORRENT
+void SessionSerializerTest::testBtMinFileSize()
+{
+  const std::string path = A2_TEST_OUT_DIR "/aria2_SessionSerializerTest_bt";
+  auto option = std::make_shared<Option>();
+  auto defaults = std::make_shared<Option>();
+  option->setParent(defaults);
+  defaults->put(PREF_SPLIT, "1");
+  defaults->put(PREF_MAX_CONNECTION_PER_SERVER, "1");
+  defaults->put(PREF_BT_MIN_FILE_SIZE, "3MB");
+  {
+    std::vector<std::shared_ptr<RequestGroup>> groups;
+    createRequestGroupForUri(
+        groups, option,
+        {"http://localhost/file.torrent",
+         "magnet:?xt=urn:btih:248D0A1CD08284299DE78D5C1ED359BB46717D8C"});
+    RequestGroupMan rgman{groups, 1, option.get()};
+    CPPUNIT_ASSERT(SessionSerializer(&rgman).save(path));
+  }
+  defaults->put(PREF_BT_MIN_FILE_SIZE, "1MB");
+  option->put(PREF_INPUT_FILE, path);
+  std::vector<std::shared_ptr<RequestGroup>> restored;
+  createRequestGroupForUriList(restored, option);
+  CPPUNIT_ASSERT_EQUAL((size_t)2, restored.size());
+  for (const auto& group : restored) {
+    CPPUNIT_ASSERT_EQUAL(std::string("3MB"),
+                         group->getOption()->get(PREF_BT_MIN_FILE_SIZE));
+  }
+}
+
+void SessionSerializerTest::testLegacyBtMinFileSize()
+{
+  const std::string path = A2_TEST_OUT_DIR "/aria2_SessionSerializerTest_old";
+  const std::string uri = A2_TEST_DIR "/test.torrent\n";
+  CPPUNIT_ASSERT(util::saveAs(path,
+                              uri + " gid=0000000000000001\n" + uri +
+                                  " gid=0000000000000002\n"
+                                  " bt-min-file-size=2MB\n" +
+                                  uri,
+                              true));
+  auto option = std::make_shared<Option>();
+  option->put(PREF_INPUT_FILE, path);
+  option->put(PREF_BT_MIN_FILE_SIZE, "1MB");
+  for (bool session : {false, true}) {
+    if (session) {
+      option->put(PREF_SAVE_SESSION, path);
+    }
+    std::vector<std::shared_ptr<RequestGroup>> groups;
+    createRequestGroupForUriList(groups, option);
+    CPPUNIT_ASSERT_EQUAL((size_t)3, groups.size());
+    CPPUNIT_ASSERT_EQUAL(std::string(session ? "0" : "1MB"),
+                         groups[0]->getOption()->get(PREF_BT_MIN_FILE_SIZE));
+    CPPUNIT_ASSERT_EQUAL(std::string("2MB"),
+                         groups[1]->getOption()->get(PREF_BT_MIN_FILE_SIZE));
+    CPPUNIT_ASSERT_EQUAL(std::string("1MB"),
+                         groups[2]->getOption()->get(PREF_BT_MIN_FILE_SIZE));
+  }
+}
+#endif // ENABLE_BITTORRENT
 
 } // namespace aria2

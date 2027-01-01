@@ -542,6 +542,16 @@ bool createRequestGroupFromUriListParser(
     }
     auto requestOption = std::make_shared<Option>(*option);
     requestOption->remove(PREF_OUT);
+#ifdef ENABLE_BITTORRENT
+    // Older sessions did not record a threshold. Keep their files selected
+    // when a new default is enabled, without changing ordinary input lists.
+    if (tempOption.defined(PREF_GID) &&
+        !tempOption.defined(PREF_BT_MIN_FILE_SIZE) &&
+        !option->blank(PREF_SAVE_SESSION) &&
+        option->get(PREF_INPUT_FILE) == option->get(PREF_SAVE_SESSION)) {
+      requestOption->put(PREF_BT_MIN_FILE_SIZE, "0");
+    }
+#endif // ENABLE_BITTORRENT
     const auto& oparser = OptionParser::getInstance();
     for (size_t i = 1, len = option::countOption(); i < len; ++i) {
       auto pref = option::i2p(i);

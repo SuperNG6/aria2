@@ -114,7 +114,11 @@ bool writeOption(IOFile& fp, const std::shared_ptr<Option>& op)
   for (size_t i = 1, len = option::countOption(); i < len; ++i) {
     PrefPtr pref = option::i2p(i);
     const OptionHandler* h = oparser->find(pref);
-    if (h && h->getInitialOption() && op->definedLocal(pref)) {
+    // Keep the original threshold even if the file list is still unknown.
+    // A URI download may turn out to be torrent metadata.
+    if (h && h->getInitialOption() &&
+        (pref == PREF_BT_MIN_FILE_SIZE ? op->defined(pref)
+                                       : op->definedLocal(pref))) {
       if (h->getCumulative()) {
         const std::string& val = op->get(pref);
         std::vector<std::string> v;
