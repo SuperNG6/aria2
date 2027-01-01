@@ -302,7 +302,7 @@ AM_CFLAGS = @EXTRACFLAGS@
 
 AM_CXXFLAGS = @WARNCXXFLAGS@ @CXX1XCXXFLAGS@ @EXTRACXXFLAGS@
 
-EXTRA_DIST = bt_file_selection_test.py download_options_test.py tracker_proxy_test.py download_history_test.py\
+EXTRA_DIST = bt_file_selection_test.py download_options_test.py tracker_proxy_test.py\
 	4096chunk.txt\
 	chunkChecksumTestFile250.txt\
 	cookies.sqlite\
@@ -336,7 +336,8 @@ EXTRA_DIST = bt_file_selection_test.py download_options_test.py tracker_proxy_te
 	serialize_session.meta4\
 	metalink4-dosdirtraversal.xml\
 	base_uri.xml\
-	local-metaurl.meta4
+	local-metaurl.meta4\
+	download_history_test.py
 
 clean-local:
 	-rm -rf ${a2_test_outdir}
