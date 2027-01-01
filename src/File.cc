@@ -134,6 +134,40 @@ HANDLE openFile(const std::string& filename, bool readOnly = true)
 } // namespace
 #endif // __MINGW32__
 
+bool File::isSameFile(const std::string& other)
+{
+#ifdef __MINGW32__
+  // Windows stat does not provide a useful inode number.
+  auto lhs = openFile(name_);
+  if (lhs == INVALID_HANDLE_VALUE) {
+    return false;
+  }
+  auto rhs = openFile(other);
+  BY_HANDLE_FILE_INFORMATION a, b;
+  bool same = rhs != INVALID_HANDLE_VALUE &&
+              GetFileInformationByHandle(lhs, &a) &&
+              GetFileInformationByHandle(rhs, &b) &&
+              GetFileType(lhs) == FILE_TYPE_DISK &&
+              GetFileType(rhs) == FILE_TYPE_DISK &&
+              !(a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+              !(b.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+              (a.nFileIndexHigh || a.nFileIndexLow) &&
+              a.dwVolumeSerialNumber == b.dwVolumeSerialNumber &&
+              a.nFileIndexHigh == b.nFileIndexHigh &&
+              a.nFileIndexLow == b.nFileIndexLow;
+  if (rhs != INVALID_HANDLE_VALUE) {
+    CloseHandle(rhs);
+  }
+  CloseHandle(lhs);
+  return same;
+#else  // !__MINGW32__
+  a2_struct_stat a, b;
+  return fillStat(a) == 0 && File(other).fillStat(b) == 0 &&
+         S_ISREG(a.st_mode) && S_ISREG(b.st_mode) && a.st_dev == b.st_dev &&
+         a.st_ino == b.st_ino;
+#endif // !__MINGW32__
+}
+
 int64_t File::size()
 {
 #ifdef __MINGW32__

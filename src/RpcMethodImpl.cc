@@ -1163,6 +1163,15 @@ std::unique_ptr<ValueBase> ChangeOptionRpcMethod::process(const RpcRequest& req,
     if (group->getState() == RequestGroup::STATE_ACTIVE) {
       pendingOption = std::make_shared<Option>();
       gatherChangeableOption(&option, pendingOption.get(), optsParam);
+#ifdef ENABLE_BITTORRENT
+      const auto& previousPending = group->getPendingOption();
+      const bool nativeFilterPending =
+          previousPending && previousPending->defined(PREF_BT_MIN_FILE_SIZE);
+      if (nativeFilterPending && pendingOption->defined(PREF_BT_MIN_FILE_SIZE) &&
+          !pendingOption->defined(PREF_SELECT_FILE)) {
+        throw DL_ABORT_EX("An option change is already pending.");
+      }
+#endif // ENABLE_BITTORRENT
       prepareFileSelection(*group, *pendingOption, e);
       // A metadata download needs only the threshold for its future child.
       // Other no-op filters must not interrupt an active download either.
@@ -1173,7 +1182,17 @@ std::unique_ptr<ValueBase> ChangeOptionRpcMethod::process(const RpcRequest& req,
         pendingOption->removeLocal(PREF_BT_MIN_FILE_SIZE);
       }
       if (!pendingOption->emptyLocal()) {
-        group->setPendingOption(pendingOption);
+#ifdef ENABLE_BITTORRENT
+        if (nativeFilterPending) {
+          // Keep an accepted native filter across another reserved change.
+          // Explicit select-file remains the latest manual selection.
+          previousPending->merge(*pendingOption);
+        }
+        else
+#endif // ENABLE_BITTORRENT
+        {
+          group->setPendingOption(pendingOption);
+        }
         // pauseRequestGroup() may fail if group has been told to
         // stop/pause already.  In that case, we can still apply the
         // pending options on pause.

@@ -336,8 +336,20 @@ bool SessionSerializer::save(IOFile& fp) const
                      dr->result == error_code::REMOVED;
       if ((!stopped && saveInProgress_) ||
           (stopped && dr->option->getAsBool(PREF_FORCE_SAVE))) {
-        if (!writeDownloadResult(fp, metainfoCache, dr,
-                                 rg->isPauseRequested())) {
+        bool pauseRequested = rg->isPauseRequested();
+#ifdef ENABLE_BITTORRENT
+        const auto& pending = rg->getPendingOption();
+        if (!stopped && pauseRequested && pending &&
+            pending->defined(PREF_BT_MIN_FILE_SIZE)) {
+          // Persist the accepted filter and any subsequent reserved changes,
+          // not the transient state used while the active group is stopping.
+          // Work on a copy: applying select-file here could alter live data.
+          dr->option = util::copy(dr->option);
+          dr->option->merge(*pending);
+          pauseRequested = !rg->isRestartRequested();
+        }
+#endif // ENABLE_BITTORRENT
+        if (!writeDownloadResult(fp, metainfoCache, dr, pauseRequested)) {
           return false;
         }
       }

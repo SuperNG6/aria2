@@ -489,6 +489,20 @@ void RpcMethodTest::testBtMinFileSizeActive()
   CPPUNIT_ASSERT(group->isPauseRequested() && group->isRestartRequested());
   CPPUNIT_ASSERT_EQUAL(std::string("3"),
                        group->getPendingOption()->get(PREF_SELECT_FILE));
+  // Another reserved option may arrive before the internal restart. It
+  // must not overwrite the accepted file filter or its pause ownership.
+  auto other = createReq(ChangeOptionRpcMethod::getMethodName());
+  other.params->append(GroupId::toHex(group->getGID()));
+  auto otherOpts = Dict::g();
+  otherOpts->put(PREF_BT_PRIORITIZE_PIECE->k, "tail=16K");
+  other.params->append(std::move(otherOpts));
+  CPPUNIT_ASSERT_EQUAL(0, ChangeOptionRpcMethod().execute(
+                             std::move(other), e_.get()).code);
+  CPPUNIT_ASSERT_EQUAL(std::string("3"),
+                       group->getPendingOption()->get(PREF_SELECT_FILE));
+  CPPUNIT_ASSERT_EQUAL(std::string("tail=16K"),
+                       group->getPendingOption()->get(PREF_BT_PRIORITIZE_PIECE));
+  CPPUNIT_ASSERT_EQUAL(1, change("0"));
   // A user pause cancels auto-resume. A pending manual change wins.
   CPPUNIT_ASSERT(pauseRequestGroup(group, false, false));
   CPPUNIT_ASSERT(group->isPauseRequested() && !group->isRestartRequested());

@@ -182,10 +182,15 @@ std::shared_ptr<MetadataInfo> createMetadataInfoDataOnly()
 #ifdef ENABLE_BITTORRENT
 
 namespace {
-bool isSessionEntry(const Option& option)
+bool isLegacySessionEntry(const Option& option, const Option& entry)
 {
-  return option.defined(PREF_GID) && !option.blank(PREF_SAVE_SESSION) &&
-         option.get(PREF_INPUT_FILE) == option.get(PREF_SAVE_SESSION);
+  if (!entry.defined(PREF_GID) || entry.defined(PREF_BT_MIN_FILE_SIZE) ||
+      option.blank(PREF_INPUT_FILE) || option.blank(PREF_SAVE_SESSION)) {
+    return false;
+  }
+  const auto& input = option.get(PREF_INPUT_FILE);
+  const auto& output = option.get(PREF_SAVE_SESSION);
+  return input == output || File(input).isSameFile(output);
 }
 } // namespace
 
@@ -248,7 +253,8 @@ createBtRequestGroup(const std::string& metaInfoUri,
 namespace {
 std::shared_ptr<RequestGroup>
 createBtMagnetRequestGroup(const std::string& magnetLink,
-                           const std::shared_ptr<Option>& optionTemplate)
+                           const std::shared_ptr<Option>& optionTemplate,
+                           bool legacySessionEntry)
 {
   auto dctx = std::make_shared<DownloadContext>(METADATA_PIECE_SIZE, 0);
 
@@ -277,11 +283,13 @@ createBtMagnetRequestGroup(const std::string& magnetLink,
         A2_LOG_NOTICE(fmt("BitTorrent metadata was loaded from %s",
                           torrentFilename.c_str()));
         rg->setMetadataInfo(createMetadataInfo(rg->getGroupId(), magnetLink));
-        // A cache hit skips UTMetadataPostDownloadHandler. Older sessions
-        // may still carry pause-metadata after the user resumed the content.
+        // A cache hit skips UTMetadataPostDownloadHandler. Only legacy
+        // session records may carry a stale pause-metadata value after the
+        // user resumed the content. In current sessions, true still means
+        // the first metadata-to-content transition must pause.
         if (optionTemplate->getAsBool(PREF_ENABLE_RPC) &&
             optionTemplate->getAsBool(PREF_PAUSE_METADATA) &&
-            !isSessionEntry(*optionTemplate)) {
+            !legacySessionEntry) {
           rg->setPauseRequested(true);
         }
         return rg;
@@ -395,15 +403,18 @@ private:
   std::shared_ptr<Option> option_;
   bool ignoreLocalPath_;
   bool throwOnError_;
+  bool legacySessionEntry_;
 
 public:
   AccRequestGroup(std::vector<std::shared_ptr<RequestGroup>>& requestGroups,
                   std::shared_ptr<Option> option, bool ignoreLocalPath = false,
-                  bool throwOnError = false)
+                  bool throwOnError = false,
+                  bool legacySessionEntry = false)
       : requestGroups_(requestGroups),
         option_(std::move(option)),
         ignoreLocalPath_(ignoreLocalPath),
-        throwOnError_(throwOnError)
+        throwOnError_(throwOnError),
+        legacySessionEntry_(legacySessionEntry)
   {
   }
 
@@ -423,7 +434,8 @@ public:
     }
 #ifdef ENABLE_BITTORRENT
     else if (detector_.guessTorrentMagnet(uri)) {
-      requestGroups_.push_back(createBtMagnetRequestGroup(uri, option_));
+      requestGroups_.push_back(
+          createBtMagnetRequestGroup(uri, option_, legacySessionEntry_));
     }
     else if (!ignoreLocalPath_ && detector_.guessTorrentFile(uri)) {
       try {
@@ -489,12 +501,12 @@ public:
     return detector_.isStreamProtocol(uri);
   }
 };
-} // namespace
 
-void createRequestGroupForUri(
+void createRequestGroupForUriImpl(
     std::vector<std::shared_ptr<RequestGroup>>& result,
     const std::shared_ptr<Option>& option, const std::vector<std::string>& uris,
-    bool ignoreForceSequential, bool ignoreLocalPath, bool throwOnError)
+    bool ignoreForceSequential, bool ignoreLocalPath, bool throwOnError,
+    bool legacySessionEntry)
 {
   std::vector<std::string> nargs;
   if (option->get(PREF_PARAMETERIZED_URI) == A2_V_TRUE) {
@@ -507,7 +519,8 @@ void createRequestGroupForUri(
       option->get(PREF_FORCE_SEQUENTIAL) == A2_V_TRUE) {
     std::for_each(
         std::begin(nargs), std::end(nargs),
-        AccRequestGroup(result, option, ignoreLocalPath, throwOnError));
+        AccRequestGroup(result, option, ignoreLocalPath, throwOnError,
+                        legacySessionEntry));
   }
   else {
     auto strmProtoEnd = std::stable_partition(
@@ -535,8 +548,19 @@ void createRequestGroupForUri(
     // process remaining URIs(local metalink, BitTorrent files)
     std::for_each(
         strmProtoEnd, std::end(nargs),
-        AccRequestGroup(result, option, ignoreLocalPath, throwOnError));
+        AccRequestGroup(result, option, ignoreLocalPath, throwOnError,
+                        legacySessionEntry));
   }
+}
+} // namespace
+
+void createRequestGroupForUri(
+    std::vector<std::shared_ptr<RequestGroup>>& result,
+    const std::shared_ptr<Option>& option, const std::vector<std::string>& uris,
+    bool ignoreForceSequential, bool ignoreLocalPath, bool throwOnError)
+{
+  createRequestGroupForUriImpl(result, option, uris, ignoreForceSequential,
+                               ignoreLocalPath, throwOnError, false);
 }
 
 bool createRequestGroupFromUriListParser(
@@ -564,16 +588,18 @@ bool createRequestGroupFromUriListParser(
         requestOption->put(pref, tempOption.get(pref));
       }
     }
+    bool legacySessionEntry = false;
 #ifdef ENABLE_BITTORRENT
     // Older sessions did not record a threshold. Keep their files selected
     // when a new default is enabled, without changing ordinary input lists.
-    if (isSessionEntry(*requestOption) &&
-        !tempOption.defined(PREF_BT_MIN_FILE_SIZE)) {
+    legacySessionEntry = isLegacySessionEntry(*requestOption, tempOption);
+    if (legacySessionEntry) {
       requestOption->put(PREF_BT_MIN_FILE_SIZE, "0");
     }
 #endif // ENABLE_BITTORRENT
     // This does not throw exception because throwOnError = false.
-    createRequestGroupForUri(result, requestOption, uris);
+    createRequestGroupForUriImpl(result, requestOption, uris, false, false,
+                                 false, legacySessionEntry);
     if (num < result.size()) {
       return true;
     }

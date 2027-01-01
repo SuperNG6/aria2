@@ -27,6 +27,7 @@ class SessionSerializerTest : public CppUnit::TestFixture {
 #ifdef ENABLE_BITTORRENT
   CPPUNIT_TEST(testBtMinFileSize);
   CPPUNIT_TEST(testLegacyBtMinFileSize);
+  CPPUNIT_TEST(testPendingBtMinFileSize);
 #endif // ENABLE_BITTORRENT
   CPPUNIT_TEST_SUITE_END();
 
@@ -36,6 +37,7 @@ public:
 #ifdef ENABLE_BITTORRENT
   void testBtMinFileSize();
   void testLegacyBtMinFileSize();
+  void testPendingBtMinFileSize();
 #endif // ENABLE_BITTORRENT
 };
 
@@ -209,9 +211,11 @@ void SessionSerializerTest::testLegacyBtMinFileSize()
   auto option = std::make_shared<Option>();
   option->put(PREF_INPUT_FILE, path);
   option->put(PREF_BT_MIN_FILE_SIZE, "1MB");
-  for (bool session : {false, true}) {
+  for (auto savePath : {"", A2_TEST_OUT_DIR "/aria2_SessionSerializerTest_old",
+                        A2_TEST_OUT_DIR "/./aria2_SessionSerializerTest_old"}) {
+    bool session = *savePath != '\0';
     if (session) {
-      option->put(PREF_SAVE_SESSION, path);
+      option->put(PREF_SAVE_SESSION, savePath);
     }
     std::vector<std::shared_ptr<RequestGroup>> groups;
     createRequestGroupForUriList(groups, option);
@@ -223,6 +227,49 @@ void SessionSerializerTest::testLegacyBtMinFileSize()
     CPPUNIT_ASSERT_EQUAL(std::string("1MB"),
                          groups[2]->getOption()->get(PREF_BT_MIN_FILE_SIZE));
   }
+}
+
+void SessionSerializerTest::testPendingBtMinFileSize()
+{
+  const std::string path =
+      A2_TEST_OUT_DIR "/aria2_SessionSerializerTest_pending";
+  auto option = std::make_shared<Option>();
+  option->put(PREF_BT_MIN_FILE_SIZE, "0");
+  std::vector<std::shared_ptr<RequestGroup>> result;
+  createRequestGroupForUri(result, option, {A2_TEST_DIR "/test.torrent"});
+  CPPUNIT_ASSERT_EQUAL((size_t)1, result.size());
+  const auto& group = result.front();
+
+  RequestGroupMan rgman{std::vector<std::shared_ptr<RequestGroup>>(), 1,
+                        option.get()};
+  group->setState(RequestGroup::STATE_ACTIVE);
+  rgman.addRequestGroup(group);
+  group->setHaltRequested(true, RequestGroup::NONE);
+  group->setPauseRequested(true);
+  group->setRestartRequested(true);
+  auto pending = std::make_shared<Option>();
+  pending->put(PREF_BT_MIN_FILE_SIZE, "1MB");
+  pending->put(PREF_SELECT_FILE, "2-3");
+  group->setPendingOption(pending);
+
+  SessionSerializer serializer(&rgman);
+  CPPUNIT_ASSERT(serializer.save(path));
+  auto saved = readFile(path);
+  CPPUNIT_ASSERT(saved.find(" bt-min-file-size=1MB\n") != std::string::npos);
+  CPPUNIT_ASSERT(saved.find(" select-file=2-3\n") != std::string::npos);
+  CPPUNIT_ASSERT(saved.find(" pause=true\n") == std::string::npos);
+  CPPUNIT_ASSERT_EQUAL(std::string("0"),
+                       group->getOption()->get(PREF_BT_MIN_FILE_SIZE));
+  CPPUNIT_ASSERT(!group->getOption()->defined(PREF_SELECT_FILE));
+
+  // The latest explicit selection and user pause supersede automatic intent.
+  pending->put(PREF_SELECT_FILE, "1,3");
+  group->setRestartRequested(false);
+  CPPUNIT_ASSERT(serializer.save(path));
+  saved = readFile(path);
+  CPPUNIT_ASSERT(saved.find(" bt-min-file-size=1MB\n") != std::string::npos);
+  CPPUNIT_ASSERT(saved.find(" select-file=1,3\n") != std::string::npos);
+  CPPUNIT_ASSERT(saved.find(" pause=true\n") != std::string::npos);
 }
 #endif // ENABLE_BITTORRENT
 
