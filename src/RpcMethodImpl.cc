@@ -1226,7 +1226,7 @@ DownloadHistory* requireHistory(DownloadEngine* e)
 std::unique_ptr<ValueBase> GetDownloadHistoryRpcMethod::process(
     const RpcRequest& req, DownloadEngine* e)
 {
-  return requireHistory(e)->list(checkParam<Dict>(req, 0));
+  return requireHistory(e)->list(checkParam<Dict>(req, 0), req.jsonRpc);
 }
 
 std::unique_ptr<ValueBase> GetDownloadHistoryDetailRpcMethod::process(

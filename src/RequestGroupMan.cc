@@ -478,7 +478,14 @@ public:
       }
       else {
         std::shared_ptr<DownloadResult> dr = group->createDownloadResult();
-        e_->getRequestGroupMan()->addDownloadResult(dr);
+        // A previous mirror error may still be present when the engine shuts
+        // down an otherwise resumable task.  Do not record that as a terminal
+        // history failure.  Preserve upstream result/session/hook semantics.
+        const bool recordHistory = !e_->isHaltRequested() ||
+            dr->result == error_code::REMOVED ||
+            (dr->result == error_code::FINISHED &&
+             !(group->isSeeder() && group->getOption()->getAsBool(PREF_FORCE_SAVE)));
+        e_->getRequestGroupMan()->addDownloadResult(dr, recordHistory);
         executeStopHook(group, e_->getOption(), dr->result);
         group->releaseRuntimeResource(e_);
       }
@@ -937,12 +944,14 @@ bool RequestGroupMan::removeDownloadResult(a2_gid_t gid)
 }
 
 void RequestGroupMan::addDownloadResult(
-    const std::shared_ptr<DownloadResult>& dr)
+    const std::shared_ptr<DownloadResult>& dr, bool recordHistory)
 {
 #ifdef HAVE_SQLITE3
-  if (downloadHistory_) {
+  if (recordHistory && downloadHistory_) {
     downloadHistory_->record(*dr);
   }
+#else
+  (void)recordHistory;
 #endif
   ++numStoppedTotal_;
   bool rv = downloadResults_.push_back(dr->gid->getNumericId(), dr);

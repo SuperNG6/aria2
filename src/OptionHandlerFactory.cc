@@ -506,7 +506,7 @@ std::vector<OptionHandler*> OptionHandlerFactory::createOptionHandlers()
   {
     OptionHandler* op(new NumberOptionHandler(
         PREF_DOWNLOAD_HISTORY_MAX_RESULTS, TEXT_DOWNLOAD_HISTORY_MAX_RESULTS,
-        "10000", 0));
+        "10000", 0, INT32_MAX));
     op->addTag(TAG_ADVANCED);
     handlers.push_back(op);
   }

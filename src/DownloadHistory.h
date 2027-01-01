@@ -25,7 +25,7 @@ public:
   DownloadHistory& operator=(const DownloadHistory&) = delete;
 
   void record(const DownloadResult& result);
-  std::unique_ptr<ValueBase> list(const Dict* options);
+  std::unique_ptr<ValueBase> list(const Dict* options, bool jsonRpc);
   std::unique_ptr<ValueBase> detail(const std::string& id, const Dict* options);
   std::unique_ptr<ValueBase> remove(const List& ids);
   std::unique_ptr<ValueBase> purge();

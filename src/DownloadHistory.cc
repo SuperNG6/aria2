@@ -12,6 +12,7 @@
 #include "DlAbortEx.h"
 #include "LogFactory.h"
 #include "util.h"
+#include "uri.h"
 #ifdef ENABLE_BITTORRENT
 #  include "TorrentAttribute.h"
 #endif
@@ -210,6 +211,20 @@ std::string name(const DownloadResult& dr)
     if (!name.empty()) {
       return name;
     }
+    // A removed or failed task may not have received its output filename yet.
+    // Reuse only the URI filename, never its authentication or query string.
+    const auto& file = dr.fileEntries.front();
+    for (const auto* uris : {&file->getSpentUris(), &file->getRemainingUris()}) {
+      for (const auto& value : *uris) {
+        uri::UriStruct parsed;
+        if (uri::parse(parsed, value) && !parsed.file.empty() &&
+            (parsed.protocol == "http" || parsed.protocol == "https" ||
+             parsed.protocol == "ftp" || parsed.protocol == "sftp")) {
+          return util::createSafePath(
+              util::percentDecode(parsed.file.begin(), parsed.file.end()));
+        }
+      }
+    }
   }
   return dr.gid->toHex();
 }
@@ -238,6 +253,14 @@ DownloadHistory::DownloadHistory(const std::string& path, int maxResults)
     }
     if (version == 0) {
       Transaction txn(db_);
+      // Version zero is also the default for unrelated SQLite databases.
+      // Initialize only an empty schema, never adopt another application's DB.
+      {
+        Statement existing(db_, "SELECT 1 FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' LIMIT 1");
+        if (existing.row()) {
+          throw DL_ABORT_EX("Download history database has an existing schema");
+        }
+      }
       exec(db_,
           "CREATE TABLE history_tasks ("
           "id INTEGER PRIMARY KEY AUTOINCREMENT,gid TEXT NOT NULL,"
@@ -322,6 +345,12 @@ void DownloadHistory::record(const DownloadResult& dr)
   try {
     const auto timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
+    // DownloadResult::totalLength is filtered in selective download mode.
+    // File offsets and the piece bitfield still span the entire torrent.
+    // Match DownloadContext::getTotalLength without changing the live RPC.
+    const auto totalLength = dr.fileEntries.empty()
+                                 ? dr.totalLength
+                                 : dr.fileEntries.back()->getLastOffset();
     int64_t selectedBytes = 0;
     size_t selectedCount = 0;
     for (const auto& file : dr.fileEntries) {
@@ -342,7 +371,7 @@ void DownloadHistory::record(const DownloadResult& dr)
                  dr.result == error_code::REMOVED ? "removed" : "failed");
     task.number(5, timestamp);
     task.text(6, dr.dir);
-    task.number(7, dr.totalLength);
+    task.number(7, totalLength);
     task.number(8, selectedBytes);
     task.number(9, dr.completedLength);
     task.text(10, util::toHex(dr.infoHash));
@@ -355,8 +384,8 @@ void DownloadHistory::record(const DownloadResult& dr)
     // Compute using the same piece-based length as aria2.getFiles; do not
     // construct RPC URI objects. No per-piece or periodic DB writes.
     std::unique_ptr<BitfieldMan> bf;
-    if (dr.pieceLength > 0 && dr.totalLength > 0 && !dr.bitfield.empty()) {
-      bf = make_unique<BitfieldMan>(dr.pieceLength, dr.totalLength);
+    if (dr.pieceLength > 0 && totalLength > 0 && !dr.bitfield.empty()) {
+      bf = make_unique<BitfieldMan>(dr.pieceLength, totalLength);
       bf->setBitfield(reinterpret_cast<const unsigned char*>(dr.bitfield.data()),
                       dr.bitfield.size());
     }
@@ -392,7 +421,7 @@ void DownloadHistory::record(const DownloadResult& dr)
   }
 }
 
-std::unique_ptr<ValueBase> DownloadHistory::list(const Dict* options)
+std::unique_ptr<ValueBase> DownloadHistory::list(const Dict* options, bool jsonRpc)
 {
   requireOpen();
   const auto limit = numberOption(options, "limit", 50, 1, 200);
@@ -400,7 +429,8 @@ std::unique_ptr<ValueBase> DownloadHistory::list(const Dict* options)
   const auto status = stringOption(options, "status");
   const auto proto = stringOption(options, "protocol");
   const auto query = stringOption(options, "query");
-  if (query.size() > 256) {
+  // The UI allows 256 UTF-16 code units (up to 768 UTF-8 bytes).
+  if (query.size() > 1024) {
     throw DL_ABORT_EX("Download history search is too long");
   }
   std::string sql = std::string(SELECT_TASK) + " WHERE 1=1";
@@ -461,7 +491,9 @@ std::unique_ptr<ValueBase> DownloadHistory::list(const Dict* options)
   }
   auto result = Dict::g();
   result->put("items", std::move(rows));
-  if (next.empty()) {
+  // XML-RPC has no standard null value.  Keep JSON's null sentinel
+  // and return an empty string on the XML transport.
+  if (next.empty() && jsonRpc) {
     result->put("nextCursor", Null::g());
   }
   else {

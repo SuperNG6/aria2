@@ -272,7 +272,8 @@ public:
   // result was removed. Otherwise returns false.
   bool removeDownloadResult(a2_gid_t gid);
 
-  void addDownloadResult(const std::shared_ptr<DownloadResult>& downloadResult);
+  void addDownloadResult(const std::shared_ptr<DownloadResult>& downloadResult,
+                         bool recordHistory = true);
 
   const std::vector<std::shared_ptr<DownloadResult>>&
   getUnfinishedDownloadResult() const
