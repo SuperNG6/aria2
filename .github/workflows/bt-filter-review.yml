@@ -1,0 +1,139 @@
+name: BT file filter joint review (isolated)
+
+# This validation lives only on the QA branch. Do not publish or deploy.
+on:
+  push:
+    branches: [qa/bt-file-filter-20270101]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bt-filter-joint-review
+  cancel-in-progress: true
+
+jobs:
+  core-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Checkout reviewed core (QA workflow only adds tests)
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Checkout exact paired AriaNg
+        uses: actions/checkout@v7
+        with:
+          repository: SuperNG6/AriaNg
+          ref: 03009f38dbf1dfd9078eec7597d57a8a2bc15669
+          path: paired-ariang
+          persist-credentials: false
+      - name: Build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ autoconf automake autopoint gettext libtool pkg-config libcppunit-dev libssl-dev libexpat1-dev zlib1g-dev libssh2-1-dev
+          mkdir -p qa-logs
+          git rev-parse HEAD HEAD^{tree} >qa-logs/core-ref.txt
+          git -C paired-ariang rev-parse HEAD HEAD^{tree} >qa-logs/ariang-ref.txt
+      - name: Native core and CppUnit
+        run: |
+          set -o pipefail
+          autoreconf -i 2>&1 | tee qa-logs/autoreconf.log
+          mkdir -p build
+          (cd build && ../configure --disable-nls --with-openssl --without-gnutls --without-libxml2 --with-libexpat --enable-libaria2 --disable-shared --enable-static) 2>&1 | tee qa-logs/configure.log
+          make -C build -j"$(nproc)" check 2>&1 | tee qa-logs/cppunit.log
+          cp build/test/aria2c.log qa-logs/cppunit-detail.log
+          build/src/aria2c --no-conf --version | tee qa-logs/core-version.txt
+          sha256sum build/src/aria2c | tee qa-logs/core-hash.txt
+      - name: Real loopback BitTorrent and HTTP regressions
+        run: |
+          set -o pipefail
+          export ARIA2C="$GITHUB_WORKSPACE/build/src/aria2c"
+          python3 -B test/bt_file_selection_test.py 2>&1 | tee qa-logs/bt-original.log
+          python3 -B test/bt_native_filter_review_test.py 2>&1 | tee qa-logs/bt-review.log
+          python3 -B test/download_options_test.py 2>&1 | tee qa-logs/http-options.log
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: AriaNg unit tests and both distributions
+        working-directory: paired-ariang
+        run: |
+          set -o pipefail
+          npm ci 2>&1 | tee ../qa-logs/npm-ci.log
+          npm test 2>&1 | tee ../qa-logs/npm-test.log
+          npm run build 2>&1 | tee ../qa-logs/standard-build.log
+          cp -a dist "$RUNNER_TEMP/ariang-standard"
+          npx gulp clean build-bundle 2>&1 | tee ../qa-logs/bundle-build.log
+          cp -a dist "$RUNNER_TEMP/ariang-bundle"
+      - name: Install pinned Playwright and real Chromium
+        run: |
+          set -o pipefail
+          npm install --prefix "$RUNNER_TEMP/bt-playwright" --no-save playwright@1.66.1 2>&1 | tee qa-logs/playwright-install.log
+          "$RUNNER_TEMP/bt-playwright/node_modules/.bin/playwright" install --with-deps chromium 2>&1 | tee qa-logs/chromium-install.log
+      - name: Both real-browser distributions with real core and tracker
+        run: |
+          set -o pipefail
+          module="$RUNNER_TEMP/bt-playwright/node_modules/playwright"
+          browser=$(node -e 'console.log(require(process.argv[1]).chromium.executablePath())' "$module")
+          "$browser" --version | tee qa-logs/chromium-version.txt
+          mkdir -p "$RUNNER_TEMP/bt-native-fixtures"
+          status=0
+          for variant in standard bundle; do
+            python3 -B qa/bt-filter/run-js-local.py \
+              --binary build/src/aria2c \
+              --dist "$RUNNER_TEMP/ariang-$variant" \
+              --label "$variant-native-review" \
+              --repo-test paired-ariang/test/aria2/real-aria2-bt.cjs \
+              --browser "$browser" --module "$module" \
+              --workdir "$RUNNER_TEMP/bt-native-fixtures" \
+              --result "qa-logs/browser-$variant.json" \
+              2>&1 | tee "qa-logs/browser-$variant.log" || status=1
+          done
+          exit "$status"
+      - name: Upload core and browser evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bt-filter-core-browser-evidence
+          path: qa-logs/
+          retention-days: 14
+          if-no-files-found: warn
+
+  rust-helper:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact paired Docker Rust source
+        uses: actions/checkout@v7
+        with:
+          repository: SuperNG6/docker-aria2
+          ref: dbdfee869d0a09f953103479e0883895d7d27ae9
+          persist-credentials: false
+      - name: Native Rust regression and lint
+        run: |
+          set -o pipefail
+          mkdir -p qa-logs
+          git rev-parse HEAD HEAD^{tree} >qa-logs/docker-ref.txt
+          rustup toolchain install --no-self-update
+          cargo fmt --check 2>&1 | tee qa-logs/fmt.log
+          cargo clippy --locked --all-targets -- -D warnings 2>&1 | tee qa-logs/clippy.log
+          cargo test --locked 2>&1 | tee qa-logs/test.log
+      - name: Cross-compile static helpers (not a Docker build)
+        run: |
+          set -o pipefail
+          for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf; do
+            rustup target add "$target"
+            RUSTFLAGS="-C linker=rust-lld" cargo build --release --locked --target "$target" 2>&1 | tee "qa-logs/cross-$target.log"
+            file "target/$target/release/aria2-helper" | tee -a qa-logs/binaries.txt
+            sha256sum "target/$target/release/aria2-helper" | tee -a qa-logs/binaries.txt
+          done
+      - name: Upload Rust evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bt-filter-rust-evidence
+          path: qa-logs/
+          retention-days: 14
+          if-no-files-found: warn
