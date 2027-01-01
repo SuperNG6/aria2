@@ -575,6 +575,16 @@ bool createRequestGroupFromUriListParser(
     // This does not throw exception because throwOnError = false.
     createRequestGroupForUri(result, requestOption, uris);
     if (num < result.size()) {
+#ifdef HAVE_SQLITE3
+      // The session serializer persists GID per entry. Only an imported
+      // input-list entry counts as recovery, not a fresh explicit RPC/CLI
+      // GID or a global option inherited from the daemon.
+      if (tempOption.defined(PREF_GID)) {
+        for (auto i = num; i < result.size(); ++i) {
+          result[i]->markHistorySessionRestore();
+        }
+      }
+#endif // HAVE_SQLITE3
       return true;
     }
   }

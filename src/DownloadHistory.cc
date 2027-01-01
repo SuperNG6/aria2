@@ -11,6 +11,9 @@
 #include "ValueBase.h"
 #include "DlAbortEx.h"
 #include "LogFactory.h"
+#include "MetadataInfo.h"
+#include "Option.h"
+#include "prefs.h"
 #include "util.h"
 #include "uri.h"
 #ifdef ENABLE_BITTORRENT
@@ -229,6 +232,80 @@ std::string name(const DownloadResult& dr)
   return dr.gid->toHex();
 }
 
+// The session stores the metadata parent GID, not the generated payload
+// GID. Keep that stable origin internally without storing the source URI.
+std::string sessionGid(const DownloadResult& dr)
+{
+  if (dr.metadataInfo && !dr.metadataInfo->dataOnly()) {
+    return GroupId::toHex(dr.metadataInfo->getGID());
+  }
+  return dr.gid->toHex();
+}
+
+// Only suppress a completed, unchanged force-save snapshot replayed from an
+// input list with a persisted GID and no newly downloaded payload. A fresh add,
+// a changed selection and an actual re-download remain distinct events.
+bool alreadyRecordedReplay(sqlite3* db, const DownloadResult& dr,
+                           const std::string& origin, int64_t totalLength,
+                           int64_t selectedBytes, size_t selectedCount)
+{
+  if (!dr.historySessionRestore || dr.result != error_code::FINISHED ||
+      dr.sessionDownloadLength != 0 || !dr.option ||
+      !dr.option->getAsBool(PREF_FORCE_SAVE)) {
+    return false;
+  }
+
+  // The empty session_gid fallback also recognizes rows written by the
+  // pre-release old core after a rollback to its original v1 schema.
+  Statement prior(db, "SELECT id FROM history_tasks WHERE status='completed' "
+                      "AND (session_gid=? OR (session_gid='' AND gid=?)) "
+                      "AND name=? AND protocol=? AND dir=? AND info_hash=? "
+                      "AND total_bytes=? AND selected_bytes=? "
+                      "AND file_count=? AND selected_count=?");
+  prior.text(1, origin);
+  prior.text(2, origin);
+  prior.text(3, name(dr));
+  prior.text(4, protocol(dr));
+  prior.text(5, dr.dir);
+  prior.text(6, util::toHex(dr.infoHash));
+  prior.number(7, totalLength);
+  prior.number(8, selectedBytes);
+  prior.number(9, dr.fileEntries.size());
+  prior.number(10, selectedCount);
+  while (prior.row()) {
+    Statement files(db, "SELECT path,total_bytes,selected FROM history_files "
+                        "WHERE history_id=? ORDER BY file_index");
+    files.number(1, prior.number(0));
+    bool same = true;
+    for (const auto& file : dr.fileEntries) {
+      if (!files.row() ||
+          files.text(0) != pathRelativeToDir(file->getPath(), dr.dir) ||
+          files.number(1) != file->getLength() ||
+          files.number(2) != (file->isRequested() ? 1 : 0)) {
+        same = false;
+        break;
+      }
+    }
+    if (same && !files.row()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+std::string literalLikePattern(const std::string& query)
+{
+  std::string pattern = "%";
+  for (char c : query) {
+    if (c == '%' || c == '_' || c == '\\') {
+      pattern += '\\';
+    }
+    pattern += c;
+  }
+  pattern += '%';
+  return pattern;
+}
+
 std::unique_ptr<ValueBase> removedResponse(int64_t removed)
 {
   auto result = Dict::g();
@@ -268,18 +345,47 @@ DownloadHistory::DownloadHistory(const std::string& path, int maxResults)
           "ended_at_ms INTEGER NOT NULL,dir TEXT NOT NULL,total_bytes INTEGER NOT NULL,"
           "selected_bytes INTEGER NOT NULL,completed_bytes INTEGER NOT NULL,"
           "info_hash TEXT NOT NULL,error_code INTEGER NOT NULL,"
-          "file_count INTEGER NOT NULL,selected_count INTEGER NOT NULL);"
+          "file_count INTEGER NOT NULL,selected_count INTEGER NOT NULL,"
+          "session_gid TEXT NOT NULL DEFAULT '');"
           "CREATE TABLE history_files ("
           "history_id INTEGER NOT NULL REFERENCES history_tasks(id) ON DELETE CASCADE,"
           "file_index INTEGER NOT NULL,path TEXT NOT NULL,total_bytes INTEGER NOT NULL,"
           "completed_bytes INTEGER NOT NULL,selected INTEGER NOT NULL,"
           "PRIMARY KEY(history_id,file_index));"
           "CREATE INDEX history_ended_idx ON history_tasks(ended_at_ms DESC,id DESC);"
+          "CREATE INDEX history_session_gid_idx ON history_tasks(session_gid,status);"
           "PRAGMA user_version=1");
       txn.commit();
     }
     else if (version != 1) {
       throw DL_ABORT_EX("Unsupported download history schema");
+    }
+    else {
+      // Add a compatible defaulted extension to the v1 contract.
+      // Older readers/writers name their columns explicitly, so the schema
+      // version and existing tasks remain usable on rollback.
+      bool hasSessionGid = false;
+      {
+        Statement columns(db_, "PRAGMA table_info(history_tasks)");
+        while (columns.row()) {
+          if (columns.text(1) == "session_gid") {
+            hasSessionGid = true;
+            break;
+          }
+        }
+      }
+      if (!hasSessionGid) {
+        Transaction txn(db_);
+        exec(db_, "ALTER TABLE history_tasks ADD COLUMN "
+                  "session_gid TEXT NOT NULL DEFAULT ''");
+        // Original rows know only the payload GID (equal to the origin for
+        // direct downloads). A prior uncached magnet has no recoverable
+        // origin in the old schema; do not guess from its info hash/path.
+        exec(db_, "UPDATE history_tasks SET session_gid=gid");
+        exec(db_, "CREATE INDEX history_session_gid_idx "
+                  "ON history_tasks(session_gid,status)");
+        txn.commit();
+      }
     }
     {
       Statement count(db_, "SELECT count(*) FROM history_tasks");
@@ -360,10 +466,15 @@ void DownloadHistory::record(const DownloadResult& dr)
       }
     }
     Transaction txn(db_);
+    const auto origin = sessionGid(dr);
+    if (alreadyRecordedReplay(db_, dr, origin, totalLength, selectedBytes,
+                              selectedCount)) {
+      return;
+    }
     Statement task(db_, "INSERT INTO history_tasks "
         "(gid,name,protocol,status,ended_at_ms,dir,total_bytes,selected_bytes,"
-        "completed_bytes,info_hash,error_code,file_count,selected_count)"
-        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)");
+        "completed_bytes,info_hash,error_code,file_count,selected_count,"
+        "session_gid) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
     task.text(1, dr.gid->toHex());
     task.text(2, name(dr));
     task.text(3, protocol(dr));
@@ -378,6 +489,7 @@ void DownloadHistory::record(const DownloadResult& dr)
     task.number(11, dr.result);
     task.number(12, dr.fileEntries.size());
     task.number(13, selectedCount);
+    task.text(14, origin);
     task.row();
     const auto id = sqlite3_last_insert_rowid(db_);
     Statement child(db_, "INSERT INTO history_files VALUES (?,?,?,?,?,?)");
@@ -449,10 +561,23 @@ std::unique_ptr<ValueBase> DownloadHistory::list(const Dict* options, bool jsonR
   if (!proto.empty()) {
     sql += " AND protocol = ?";
   }
+  // SQLite's default LIKE is ASCII-insensitive, just like lower()+instr.
+  // Escaping all wildcard characters preserves literal substring searches.
+  // Keep the old expression for unusual embedded NUL queries or SQLite
+  // builds whose compile-time LIKE policy changes the default.
+  const bool useLike = query.find('\0') == std::string::npos &&
+                       !sqlite3_compileoption_used("CASE_SENSITIVE_LIKE");
   if (!query.empty()) {
-    sql += " AND (instr(lower(name),lower(?)) > 0 OR EXISTS "
-           "(SELECT 1 FROM history_files WHERE history_id=history_tasks.id "
-           "AND instr(lower(path),lower(?)) > 0))";
+    if (useLike) {
+      sql += " AND (name LIKE ? ESCAPE '\\' OR EXISTS "
+             "(SELECT 1 FROM history_files WHERE history_id=history_tasks.id "
+             "AND path LIKE ? ESCAPE '\\'))";
+    }
+    else {
+      sql += " AND (instr(lower(name),lower(?)) > 0 OR EXISTS "
+             "(SELECT 1 FROM history_files WHERE history_id=history_tasks.id "
+             "AND instr(lower(path),lower(?)) > 0))";
+    }
   }
   sql += " ORDER BY ended_at_ms DESC,id DESC LIMIT ?";
   Statement stmt(db_, sql);
@@ -474,8 +599,9 @@ std::unique_ptr<ValueBase> DownloadHistory::list(const Dict* options, bool jsonR
     stmt.text(position++, proto);
   }
   if (!query.empty()) {
-    stmt.text(position++, query);
-    stmt.text(position++, query);
+    const auto search = useLike ? literalLikePattern(query) : query;
+    stmt.text(position++, search);
+    stmt.text(position++, search);
   }
   stmt.number(position, limit + 1);
   auto rows = List::g();

@@ -1221,30 +1221,59 @@ DownloadHistory* requireHistory(DownloadEngine* e)
   }
   return history;
 }
+
+// History IDs are local to one database. Check the snapshot's session ID on
+// the engine thread, before performing the requested SQL operation.
+void requireHistorySession(const String* supplied, const std::string& current)
+{
+  if (!supplied || supplied->s() != current) {
+    throw DL_ABORT_EX("Download history session changed; refresh the list");
+  }
 }
+} // namespace
 
 std::unique_ptr<ValueBase> GetDownloadHistoryRpcMethod::process(
     const RpcRequest& req, DownloadEngine* e)
 {
-  return requireHistory(e)->list(checkParam<Dict>(req, 0), req.jsonRpc);
+  const auto* options = checkParam<Dict>(req, 0);
+  const auto sessionId = util::toHex(e->getSessionId());
+  if (options) {
+    const auto* cursor = downcast<String>(options->get("cursor"));
+    if (options->containsKey(KEY_SESSION_ID) ||
+        (cursor && !cursor->s().empty())) {
+      requireHistorySession(downcast<String>(options->get(KEY_SESSION_ID)),
+                            sessionId);
+    }
+  }
+  auto result = requireHistory(e)->list(options, req.jsonRpc);
+  downcast<Dict>(result)->put(KEY_SESSION_ID, sessionId);
+  return result;
 }
 
 std::unique_ptr<ValueBase> GetDownloadHistoryDetailRpcMethod::process(
     const RpcRequest& req, DownloadEngine* e)
 {
+  const auto* options = checkParam<Dict>(req, 1);
+  requireHistorySession(
+      options ? downcast<String>(options->get(KEY_SESSION_ID)) : nullptr,
+      util::toHex(e->getSessionId()));
   return requireHistory(e)->detail(checkRequiredParam<String>(req, 0)->s(),
-                                   checkParam<Dict>(req, 1));
+                                   options);
 }
 
 std::unique_ptr<ValueBase> RemoveDownloadHistoryRpcMethod::process(
     const RpcRequest& req, DownloadEngine* e)
 {
+  requireHistorySession(checkParam<String>(req, 1),
+                        util::toHex(e->getSessionId()));
   return requireHistory(e)->remove(*checkRequiredParam<List>(req, 0));
 }
 
 std::unique_ptr<ValueBase> PurgeDownloadHistoryRpcMethod::process(
     const RpcRequest& req, DownloadEngine* e)
 {
+  requireHistorySession(checkParam<String>(req, 0),
+                        util::toHex(e->getSessionId()));
   return requireHistory(e)->purge();
 }
 #endif

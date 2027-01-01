@@ -84,9 +84,9 @@ std::vector<std::string> rpcMethodNames = {
     "aria2.removeDownloadResult",
 #ifdef HAVE_SQLITE3
     "aria2.getDownloadHistory",
-    "aria2.getDownloadHistoryDetail",
-    "aria2.removeDownloadHistory",
-    "aria2.purgeDownloadHistory",
+    "aria2.getDownloadHistoryDetailV2",
+    "aria2.removeDownloadHistoryV2",
+    "aria2.purgeDownloadHistoryV2",
 #endif
     "aria2.getVersion",
     "aria2.getSessionInfo",

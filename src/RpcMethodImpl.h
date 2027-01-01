@@ -439,21 +439,21 @@ protected:
   std::unique_ptr<ValueBase> process(const RpcRequest& req,
                                      DownloadEngine* e) CXX11_OVERRIDE;
 public:
-  static const char* getMethodName() { return "aria2.getDownloadHistoryDetail"; }
+  static const char* getMethodName() { return "aria2.getDownloadHistoryDetailV2"; }
 };
 class RemoveDownloadHistoryRpcMethod : public RpcMethod {
 protected:
   std::unique_ptr<ValueBase> process(const RpcRequest& req,
                                      DownloadEngine* e) CXX11_OVERRIDE;
 public:
-  static const char* getMethodName() { return "aria2.removeDownloadHistory"; }
+  static const char* getMethodName() { return "aria2.removeDownloadHistoryV2"; }
 };
 class PurgeDownloadHistoryRpcMethod : public RpcMethod {
 protected:
   std::unique_ptr<ValueBase> process(const RpcRequest& req,
                                      DownloadEngine* e) CXX11_OVERRIDE;
 public:
-  static const char* getMethodName() { return "aria2.purgeDownloadHistory"; }
+  static const char* getMethodName() { return "aria2.purgeDownloadHistoryV2"; }
 };
 #endif
 

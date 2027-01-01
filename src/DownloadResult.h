@@ -100,6 +100,9 @@ struct DownloadResult {
   std::string resultMessage;
 
   bool inMemoryDownload;
+#ifdef HAVE_SQLITE3
+  bool historySessionRestore = false;
+#endif // HAVE_SQLITE3
 
   DownloadResult();
   ~DownloadResult();
