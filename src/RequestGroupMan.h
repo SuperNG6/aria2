@@ -61,6 +61,9 @@ class OutputFile;
 class UriListParser;
 class WrDiskCache;
 class OpenedFileCounter;
+#ifdef HAVE_SQLITE3
+class DownloadHistory;
+#endif
 
 typedef IndexedList<a2_gid_t, std::shared_ptr<RequestGroup>> RequestGroupList;
 typedef IndexedList<a2_gid_t, std::shared_ptr<DownloadResult>>
@@ -115,6 +118,9 @@ private:
   error_code::Value removedLastErrorResult_;
 
   size_t maxDownloadResult_;
+#ifdef HAVE_SQLITE3
+  std::unique_ptr<DownloadHistory> downloadHistory_;
+#endif
 
   // UriListParser for deferred input.
   std::shared_ptr<UriListParser> uriListParser_;
@@ -152,6 +158,9 @@ public:
                   int maxConcurrentDownloads, const Option* option);
 
   ~RequestGroupMan();
+#ifdef HAVE_SQLITE3
+  DownloadHistory* getDownloadHistory() const { return downloadHistory_.get(); }
+#endif
 
   bool downloadFinished();
 

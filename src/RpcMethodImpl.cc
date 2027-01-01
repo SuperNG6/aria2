@@ -45,6 +45,9 @@
 #include "OptionParser.h"
 #include "OptionHandler.h"
 #include "DownloadEngine.h"
+#ifdef HAVE_SQLITE3
+#  include "DownloadHistory.h"
+#endif
 #include "RequestGroup.h"
 #include "download_helper.h"
 #include "util.h"
@@ -1208,6 +1211,44 @@ ChangeGlobalOptionRpcMethod::process(const RpcRequest& req, DownloadEngine* e)
   return createOKResponse();
 }
 
+#ifdef HAVE_SQLITE3
+namespace {
+DownloadHistory* requireHistory(DownloadEngine* e)
+{
+  auto history = e->getRequestGroupMan()->getDownloadHistory();
+  if (!history) {
+    throw DL_ABORT_EX("Download history is disabled");
+  }
+  return history;
+}
+}
+
+std::unique_ptr<ValueBase> GetDownloadHistoryRpcMethod::process(
+    const RpcRequest& req, DownloadEngine* e)
+{
+  return requireHistory(e)->list(checkParam<Dict>(req, 0));
+}
+
+std::unique_ptr<ValueBase> GetDownloadHistoryDetailRpcMethod::process(
+    const RpcRequest& req, DownloadEngine* e)
+{
+  return requireHistory(e)->detail(checkRequiredParam<String>(req, 0)->s(),
+                                   checkParam<Dict>(req, 1));
+}
+
+std::unique_ptr<ValueBase> RemoveDownloadHistoryRpcMethod::process(
+    const RpcRequest& req, DownloadEngine* e)
+{
+  return requireHistory(e)->remove(*checkRequiredParam<List>(req, 0));
+}
+
+std::unique_ptr<ValueBase> PurgeDownloadHistoryRpcMethod::process(
+    const RpcRequest& req, DownloadEngine* e)
+{
+  return requireHistory(e)->purge();
+}
+#endif
+
 std::unique_ptr<ValueBase> GetVersionRpcMethod::process(const RpcRequest& req,
                                                         DownloadEngine* e)
 {
@@ -1220,6 +1261,11 @@ std::unique_ptr<ValueBase> GetVersionRpcMethod::process(const RpcRequest& req,
       featureList->append(name);
     }
   }
+#ifdef HAVE_SQLITE3
+  if (e->getRequestGroupMan()->getDownloadHistory()) {
+    featureList->append("Download History");
+  }
+#endif
   result->put(KEY_ENABLED_FEATURES, std::move(featureList));
   return std::move(result);
 }

@@ -82,6 +82,12 @@ std::vector<std::string> rpcMethodNames = {
     "aria2.changeGlobalOption",
     "aria2.purgeDownloadResult",
     "aria2.removeDownloadResult",
+#ifdef HAVE_SQLITE3
+    "aria2.getDownloadHistory",
+    "aria2.getDownloadHistoryDetail",
+    "aria2.removeDownloadHistory",
+    "aria2.purgeDownloadHistory",
+#endif
     "aria2.getVersion",
     "aria2.getSessionInfo",
     "aria2.shutdown",
@@ -226,6 +232,21 @@ std::unique_ptr<RpcMethod> createMethod(const std::string& methodName)
   if (methodName == RemoveDownloadResultRpcMethod::getMethodName()) {
     return make_unique<RemoveDownloadResultRpcMethod>();
   }
+
+#ifdef HAVE_SQLITE3
+  if (methodName == GetDownloadHistoryRpcMethod::getMethodName()) {
+    return make_unique<GetDownloadHistoryRpcMethod>();
+  }
+  if (methodName == GetDownloadHistoryDetailRpcMethod::getMethodName()) {
+    return make_unique<GetDownloadHistoryDetailRpcMethod>();
+  }
+  if (methodName == RemoveDownloadHistoryRpcMethod::getMethodName()) {
+    return make_unique<RemoveDownloadHistoryRpcMethod>();
+  }
+  if (methodName == PurgeDownloadHistoryRpcMethod::getMethodName()) {
+    return make_unique<PurgeDownloadHistoryRpcMethod>();
+  }
+#endif
 
   if (methodName == GetVersionRpcMethod::getMethodName()) {
     return make_unique<GetVersionRpcMethod>();

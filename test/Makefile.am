@@ -302,7 +302,7 @@ AM_CFLAGS = @EXTRACFLAGS@
 
 AM_CXXFLAGS = @WARNCXXFLAGS@ @CXX1XCXXFLAGS@ @EXTRACXXFLAGS@
 
-EXTRA_DIST = bt_file_selection_test.py download_options_test.py tracker_proxy_test.py\
+EXTRA_DIST = bt_file_selection_test.py download_options_test.py tracker_proxy_test.py download_history_test.py\
 	4096chunk.txt\
 	chunkChecksumTestFile250.txt\
 	cookies.sqlite\

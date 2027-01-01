@@ -85,6 +85,9 @@
 #include "OpenedFileCounter.h"
 #include "wallclock.h"
 #include "RpcMethodImpl.h"
+#ifdef HAVE_SQLITE3
+#  include "DownloadHistory.h"
+#endif
 #ifdef ENABLE_BITTORRENT
 #  include "bittorrent_helper.h"
 #endif // ENABLE_BITTORRENT
@@ -126,6 +129,13 @@ RequestGroupMan::RequestGroupMan(
           this, option->getAsInt(PREF_BT_MAX_OPEN_FILES))),
       numStoppedTotal_(0)
 {
+#ifdef HAVE_SQLITE3
+  if (!option->blank(PREF_DOWNLOAD_HISTORY_DB)) {
+    downloadHistory_ = make_unique<DownloadHistory>(
+        option->get(PREF_DOWNLOAD_HISTORY_DB),
+        option->getAsInt(PREF_DOWNLOAD_HISTORY_MAX_RESULTS));
+  }
+#endif
   setupOptimizeConcurrentDownloads();
   appendReservedGroup(reservedGroups_, requestGroups.begin(),
                       requestGroups.end());
@@ -234,6 +244,18 @@ size_t RequestGroupMan::changeReservedGroupPosition(a2_gid_t gid, int pos,
 
 bool RequestGroupMan::removeReservedGroup(a2_gid_t gid)
 {
+#ifdef HAVE_SQLITE3
+  // This path is used for explicit RPC removal of waiting/paused tasks.
+  // It does not normally create a live DownloadResult.
+  if (downloadHistory_) {
+    auto group = reservedGroups_.get(gid);
+    if (group) {
+      auto result = group->createDownloadResult();
+      result->result = error_code::REMOVED;
+      downloadHistory_->record(*result);
+    }
+  }
+#endif
   return reservedGroups_.remove(gid);
 }
 
@@ -917,6 +939,11 @@ bool RequestGroupMan::removeDownloadResult(a2_gid_t gid)
 void RequestGroupMan::addDownloadResult(
     const std::shared_ptr<DownloadResult>& dr)
 {
+#ifdef HAVE_SQLITE3
+  if (downloadHistory_) {
+    downloadHistory_->record(*dr);
+  }
+#endif
   ++numStoppedTotal_;
   bool rv = downloadResults_.push_back(dr->gid->getNumericId(), dr);
   assert(rv);

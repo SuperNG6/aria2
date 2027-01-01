@@ -829,6 +829,12 @@
     "                              announce URIs. When specifying '*' in shell\n" \
     "                              command-line, don't forget to escape or quote it.\n" \
     "                              See also --bt-tracker option.")
+#define TEXT_DOWNLOAD_HISTORY_DB \
+  _(" --download-history-db=PATH   Store terminal download history in a SQLite\n" \
+    "                              database. Empty disables history.")
+#define TEXT_DOWNLOAD_HISTORY_MAX_RESULTS \
+  _(" --download-history-max-results=NUM  Maximum stored history records.\n" \
+    "                                     0 keeps all records.")
 #define TEXT_MAX_DOWNLOAD_RESULT                \
   _(" --max-download-result=NUM    Set maximum number of download result kept in\n" \
     "                              memory. The download results are completed/error/\n" \

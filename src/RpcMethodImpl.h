@@ -426,6 +426,37 @@ public:
   static const char* getMethodName() { return "aria2.changeGlobalOption"; }
 };
 
+#ifdef HAVE_SQLITE3
+class GetDownloadHistoryRpcMethod : public RpcMethod {
+protected:
+  std::unique_ptr<ValueBase> process(const RpcRequest& req,
+                                     DownloadEngine* e) CXX11_OVERRIDE;
+public:
+  static const char* getMethodName() { return "aria2.getDownloadHistory"; }
+};
+class GetDownloadHistoryDetailRpcMethod : public RpcMethod {
+protected:
+  std::unique_ptr<ValueBase> process(const RpcRequest& req,
+                                     DownloadEngine* e) CXX11_OVERRIDE;
+public:
+  static const char* getMethodName() { return "aria2.getDownloadHistoryDetail"; }
+};
+class RemoveDownloadHistoryRpcMethod : public RpcMethod {
+protected:
+  std::unique_ptr<ValueBase> process(const RpcRequest& req,
+                                     DownloadEngine* e) CXX11_OVERRIDE;
+public:
+  static const char* getMethodName() { return "aria2.removeDownloadHistory"; }
+};
+class PurgeDownloadHistoryRpcMethod : public RpcMethod {
+protected:
+  std::unique_ptr<ValueBase> process(const RpcRequest& req,
+                                     DownloadEngine* e) CXX11_OVERRIDE;
+public:
+  static const char* getMethodName() { return "aria2.purgeDownloadHistory"; }
+};
+#endif
+
 class GetVersionRpcMethod : public RpcMethod {
 protected:
   virtual std::unique_ptr<ValueBase> process(const RpcRequest& req,

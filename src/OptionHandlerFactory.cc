@@ -496,6 +496,21 @@ std::vector<OptionHandler*> OptionHandlerFactory::createOptionHandlers()
     op->setChangeGlobalOption(true);
     handlers.push_back(op);
   }
+#ifdef HAVE_SQLITE3
+  {
+    OptionHandler* op(new DefaultOptionHandler(
+        PREF_DOWNLOAD_HISTORY_DB, TEXT_DOWNLOAD_HISTORY_DB, NO_DEFAULT_VALUE));
+    op->addTag(TAG_ADVANCED);
+    handlers.push_back(op);
+  }
+  {
+    OptionHandler* op(new NumberOptionHandler(
+        PREF_DOWNLOAD_HISTORY_MAX_RESULTS, TEXT_DOWNLOAD_HISTORY_MAX_RESULTS,
+        "10000", 0));
+    op->addTag(TAG_ADVANCED);
+    handlers.push_back(op);
+  }
+#endif // HAVE_SQLITE3
   {
     OptionHandler* op(new UnitNumberOptionHandler(
         PREF_MAX_MMAP_LIMIT, TEXT_MAX_MMAP_LIMIT,
