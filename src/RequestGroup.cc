@@ -1249,6 +1249,9 @@ std::shared_ptr<DownloadResult> RequestGroup::createDownloadResult() const
   res->attrs = downloadContext_->getAttributes();
   res->fileEntries = downloadContext_->getFileEntries();
   res->inMemoryDownload = inMemoryDownload_;
+#ifdef HAVE_SQLITE3
+  res->historySessionRestore = historySessionRestore_;
+#endif // HAVE_SQLITE3
   res->sessionDownloadLength = st.sessionDownloadLength;
   res->sessionTime = std::chrono::duration_cast<std::chrono::milliseconds>(
       downloadContext_->calculateSessionTime());

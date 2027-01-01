@@ -277,6 +277,8 @@ extern PrefPtr PREF_SELECT_LEAST_USED_HOST;
 extern PrefPtr PREF_ENABLE_ASYNC_DNS6;
 // value: 1*digit
 extern PrefPtr PREF_MAX_DOWNLOAD_RESULT;
+extern PrefPtr PREF_DOWNLOAD_HISTORY_DB;
+extern PrefPtr PREF_DOWNLOAD_HISTORY_MAX_RESULTS;
 // value: 1*digit
 extern PrefPtr PREF_RETRY_WAIT;
 // value: true | false

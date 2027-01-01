@@ -324,6 +324,8 @@ PrefPtr PREF_SELECT_LEAST_USED_HOST = makePref("select-least-used-host");
 PrefPtr PREF_ENABLE_ASYNC_DNS6 = makePref("enable-async-dns6");
 // value: 1*digit
 PrefPtr PREF_MAX_DOWNLOAD_RESULT = makePref("max-download-result");
+PrefPtr PREF_DOWNLOAD_HISTORY_DB = makePref("download-history-db");
+PrefPtr PREF_DOWNLOAD_HISTORY_MAX_RESULTS = makePref("download-history-max-results");
 // value: 1*digit
 PrefPtr PREF_RETRY_WAIT = makePref("retry-wait");
 // value: true | false

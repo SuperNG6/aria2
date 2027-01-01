@@ -85,6 +85,9 @@
 #include "OpenedFileCounter.h"
 #include "wallclock.h"
 #include "RpcMethodImpl.h"
+#ifdef HAVE_SQLITE3
+#  include "DownloadHistory.h"
+#endif
 #ifdef ENABLE_BITTORRENT
 #  include "bittorrent_helper.h"
 #endif // ENABLE_BITTORRENT
@@ -126,6 +129,13 @@ RequestGroupMan::RequestGroupMan(
           this, option->getAsInt(PREF_BT_MAX_OPEN_FILES))),
       numStoppedTotal_(0)
 {
+#ifdef HAVE_SQLITE3
+  if (!option->blank(PREF_DOWNLOAD_HISTORY_DB)) {
+    downloadHistory_ = make_unique<DownloadHistory>(
+        option->get(PREF_DOWNLOAD_HISTORY_DB),
+        option->getAsInt(PREF_DOWNLOAD_HISTORY_MAX_RESULTS));
+  }
+#endif
   setupOptimizeConcurrentDownloads();
   appendReservedGroup(reservedGroups_, requestGroups.begin(),
                       requestGroups.end());
@@ -234,6 +244,18 @@ size_t RequestGroupMan::changeReservedGroupPosition(a2_gid_t gid, int pos,
 
 bool RequestGroupMan::removeReservedGroup(a2_gid_t gid)
 {
+#ifdef HAVE_SQLITE3
+  // This path is used for explicit RPC removal of waiting/paused tasks.
+  // It does not normally create a live DownloadResult.
+  if (downloadHistory_) {
+    auto group = reservedGroups_.get(gid);
+    if (group) {
+      auto result = group->createDownloadResult();
+      result->result = error_code::REMOVED;
+      downloadHistory_->record(*result);
+    }
+  }
+#endif
   return reservedGroups_.remove(gid);
 }
 
@@ -456,7 +478,14 @@ public:
       }
       else {
         std::shared_ptr<DownloadResult> dr = group->createDownloadResult();
-        e_->getRequestGroupMan()->addDownloadResult(dr);
+        // A previous mirror error may still be present when the engine shuts
+        // down an otherwise resumable task.  Do not record that as a terminal
+        // history failure.  Preserve upstream result/session/hook semantics.
+        const bool recordHistory = !e_->isHaltRequested() ||
+            dr->result == error_code::REMOVED ||
+            (dr->result == error_code::FINISHED &&
+             !(group->isSeeder() && group->getOption()->getAsBool(PREF_FORCE_SAVE)));
+        e_->getRequestGroupMan()->addDownloadResult(dr, recordHistory);
         executeStopHook(group, e_->getOption(), dr->result);
         group->releaseRuntimeResource(e_);
       }
@@ -915,8 +944,15 @@ bool RequestGroupMan::removeDownloadResult(a2_gid_t gid)
 }
 
 void RequestGroupMan::addDownloadResult(
-    const std::shared_ptr<DownloadResult>& dr)
+    const std::shared_ptr<DownloadResult>& dr, bool recordHistory)
 {
+#ifdef HAVE_SQLITE3
+  if (recordHistory && downloadHistory_) {
+    downloadHistory_->record(*dr);
+  }
+#else
+  (void)recordHistory;
+#endif
   ++numStoppedTotal_;
   bool rv = downloadResults_.push_back(dr->gid->getNumericId(), dr);
   assert(rv);

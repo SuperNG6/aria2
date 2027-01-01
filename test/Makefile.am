@@ -337,7 +337,8 @@ EXTRA_DIST = bt_file_selection_test.py bt_native_filter_review_test.py\
 	serialize_session.meta4\
 	metalink4-dosdirtraversal.xml\
 	base_uri.xml\
-	local-metaurl.meta4
+	local-metaurl.meta4\
+	download_history_test.py
 
 clean-local:
 	-rm -rf ${a2_test_outdir}

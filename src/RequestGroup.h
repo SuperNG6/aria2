@@ -94,6 +94,9 @@ private:
   a2_gid_t belongsToGID_;
 
   std::shared_ptr<GroupId> gid_;
+#ifdef HAVE_SQLITE3
+  bool historySessionRestore_ = false;
+#endif // HAVE_SQLITE3
 
   std::shared_ptr<Option> option_;
 
@@ -468,12 +471,21 @@ public:
 
   void disableSaveControlFile() { saveControlFile_ = false; }
 
+#ifdef HAVE_SQLITE3
+  void markHistorySessionRestore() { historySessionRestore_ = true; }
+#endif // HAVE_SQLITE3
+
   template <typename InputIterator>
   void followedBy(InputIterator groupFirst, InputIterator groupLast)
   {
     followedByGIDs_.clear();
     for (; groupFirst != groupLast; ++groupFirst) {
       followedByGIDs_.push_back((*groupFirst)->getGID());
+#ifdef HAVE_SQLITE3
+      if (historySessionRestore_) {
+        (*groupFirst)->markHistorySessionRestore();
+      }
+#endif // HAVE_SQLITE3
     }
   }
 
