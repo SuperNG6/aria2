@@ -1,0 +1,76 @@
+name: Download history joint QA (no publication)
+on:
+  push:
+    branches:
+      - qa/download-history-20270101
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-core-browser:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: SuperNG6/AriaNg
+          ref: d213b9f281d3c1a6e51ae5ff6e0ff478c8ad6393
+          path: ariang
+      - uses: actions/checkout@v7
+        with:
+          repository: SuperNG6/docker-aria2
+          ref: f08ca261bac775bf118ab2fa49534d6f660b9be3
+          path: docker-aria2
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Native dependency and SQLite build
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y autoconf automake autopoint gettext libtool pkg-config libsqlite3-dev libssl-dev libc-ares-dev libexpat1-dev libssh2-1-dev zlib1g-dev libcppunit-dev
+          autoreconf -i
+          ./configure --disable-nls --with-sqlite3 --with-openssl --without-gnutls --without-libxml2 --with-libexpat
+          make -j2
+          mkdir -p evidence
+          src/aria2c --no-conf --help=#all | grep -- --download-history-db
+          ARIA2C="$PWD/src/aria2c" python -B test/download_history_test.py 2>&1 | tee evidence/history-core.log
+          python -B qa/download-history/history-core-contention.py --binary src/aria2c --report evidence/contention.json
+      - name: Native Rust configuration -> actual core
+        run: |
+          set -euo pipefail
+          cd docker-aria2
+          cargo build --locked
+          cd ..
+          # Fresh runner only, do not overwrite existing directory.
+          test ! -e /config
+          sudo mkdir /config
+          sudo chown "$(id -u):$(id -g)" /config
+          echo disposable-runner > /config/.history-qa-created
+          python -B qa/download-history/rust-native-config.py --core src/aria2c --helper docker-aria2/target/debug/aria2-helper | tee evidence/rust-native-config.log
+      - name: Build exact AriaNg standard and AllInOne
+        working-directory: ariang
+        run: |
+          npm ci
+          npm test
+          npm run build
+          mv dist standard
+          npx gulp clean build-bundle
+          mv dist bundle
+      - name: Install pinned browser and test real history flow
+        run: |
+          python -m pip install playwright==1.62.0
+          python -m playwright install --with-deps chromium
+          browser=$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')
+          for distribution in standard bundle; do
+            python -B qa/download-history/history-browser-perf.py --binary src/aria2c --dist "ariang/$distribution" --browser "$browser" --report "evidence/$distribution.json" --screenshot "evidence/$distribution.png"
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: download-history-joint-evidence
+          path: evidence/
