@@ -311,6 +311,69 @@ class FileSelectionTest(unittest.TestCase):
         )
         self.assert_selected_files(GID)
 
+    def test_session_keeps_inherited_size_filter(self):
+        # Neither threshold excludes anything from this torrent. There is
+        # no select-file to protect the original choice on the next run.
+        for threshold in ("0", "3MB"):
+            with self.subTest(threshold=threshold):
+                conf = self.root / "aria2.conf"
+                conf.write_text(f"bt-min-file-size={threshold}\n")
+                self.client(
+                    "--no-conf=false",
+                    f"--conf-path={conf}",
+                    "--pause=true",
+                    f"--gid={GID}",
+                    str(self.torrent),
+                )
+                self.assertEqual(threshold, self.rpc("getOption", GID)["bt-min-file-size"])
+                self.stop(self.proc)
+                # Import from a copy so a legacy-session fallback cannot
+                # conceal a missing threshold in the saved options.
+                (self.root / "session").rename(self.root / "previous")
+                self.client("--bt-min-file-size=1MB", "--input-file=previous")
+                options = self.rpc("getOption", GID)
+                selected = [f["selected"] for f in self.rpc("getFiles", GID)]
+                self.stop(self.proc)
+                self.assertEqual(threshold, options["bt-min-file-size"])
+                self.assertEqual(["true", "true", "true"], selected)
+
+    def test_legacy_session_does_not_filter_existing_downloads(self):
+        # An existing Docker volume contains a gid but no threshold.
+        (self.root / "session").write_text(f"{self.torrent}\n gid={GID}\n pause=true\n")
+        self.client("--bt-min-file-size=1MB", "--input-file=session")
+        selected = [f["selected"] for f in self.rpc("getFiles", GID)]
+        self.assertEqual(["true", "true", "true"], selected)
+        self.assertEqual("1MB", self.rpc("getGlobalOption")["bt-min-file-size"])
+
+    def test_magnet_download_later_only_pauses_once(self):
+        digest = hashlib.sha1(encode(INFO)).hexdigest()
+        # Use a cached torrent, as on a NAS with bt-load-saved-metadata.
+        (self.root / f"{digest}.torrent").write_bytes(self.torrent.read_bytes())
+        self.client("--bt-load-saved-metadata=true")
+        gid = self.rpc(
+            "addUri",
+            [f"magnet:?xt=urn:btih:{digest}"],
+            {"pause-metadata": "true", "bt-min-file-size": "1MB"},
+        )
+        self.assertEqual("paused", self.rpc("tellStatus", gid)["status"])
+        self.stop(self.proc)
+
+        # A restart must respect an outstanding pause, then remember when
+        # the user explicitly starts the task.
+        self.client("--bt-load-saved-metadata=true", "--input-file=session")
+        self.assertEqual("paused", self.rpc("tellStatus", gid)["status"])
+        self.rpc("unpause", gid)
+        self.wait_status(gid, lambda task: task["status"] == "active")
+        self.stop(self.proc)
+
+        (self.root / "session").rename(self.root / "resumed")
+        self.client("--bt-load-saved-metadata=true", "--input-file=resumed")
+        task = self.rpc("tellStatus", gid)
+        self.assertIn(task["status"], ("waiting", "active"))
+        self.assertEqual(
+            ["false", "true", "true"], [f["selected"] for f in task["files"]]
+        )
+
     def test_manual_selection_survives_size_filter_session(self):
         self.client("--pause=true", "--bt-min-file-size=1MB", f"--gid={GID}",
                     str(self.torrent))
