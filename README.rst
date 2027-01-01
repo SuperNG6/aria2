@@ -63,6 +63,25 @@ Linux 和 Android 访问 HTTPS 时仍需可信的 CA 证书。Linux 版默认读
 相比上游的改动与用法
 ----------------------
 
+按大小筛选 BT 文件
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+在配套的 AriaNg 新建任务时勾选小文件过滤，填写整数 MB。等添加成功就可以
+关闭浏览器。磁力链接或远程种子拿到文件列表后，aria2 会先筛选再开始下载。
+选择“稍后下载”时，筛选后的内容任务保持暂停。
+
+命令行也可以直接使用。例如只想下载至少 100 MB 的文件::
+
+    aria2c --bt-min-file-size=100MB example.torrent
+
+* 默认关闭。全局启用可在 ``aria2.conf`` 写入 ``bt-min-file-size=100MB``。
+  使用大写 ``MB``，最小为 ``1MB``，每 MB 按 1,048,576 字节计算。填 ``0`` 关闭。
+* 单文件种子及全部小于阈值的任务保留原选择。``select-file`` 的手动选择优先。
+  跨文件分片仍可能带有相邻文件的数据，清理方式由原有选项决定。
+* 可在 ``aria2c --version`` 或 ``aria2.getVersion`` 的 ``enabledFeatures``
+  中查看 ``BitTorrent File Filter``。未提供该标识时，配套 AriaNg 继续使用
+  需要保持页面打开的旧流程。详见 `联调规格 <doc/bt-file-filter-spec.md>`_。
+
 取消选择后立即清理 BT 文件
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -264,6 +283,7 @@ Here is a list of features:
 * JSON-RPC (over HTTP and WebSocket)/XML-RPC interface
 * Run as a daemon process
 * Selective download in multi-file torrent/Metalink
+* Native BitTorrent size filtering with ``--bt-min-file-size=100MB``
 * Optional immediate cleanup of deselected BitTorrent files with
   ``--bt-remove-unselected-file-immediately=true``. See the
   `file selection requirements (Chinese) <doc/bt-file-selection-prd.zh-CN.md>`_.
