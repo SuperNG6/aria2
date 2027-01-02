@@ -230,18 +230,19 @@ bool RequestGroup::needsControlFile() const
 #ifdef ENABLE_BITTORRENT
 void RequestGroup::onFileSelectionChanged(const std::vector<bool>& previous)
 {
-  if (!btFileSelection_ || !pieceStorage_ || state_ != STATE_WAITING) {
+  if (!pieceStorage_ || state_ != STATE_WAITING) {
     return;
   }
-  auto& storage = static_cast<DefaultPieceStorage&>(*pieceStorage_);
-  storage.clearFileFilter();
-  storage.setupFileFilter();
-  if (!saveControlFile_ || !progressInfoFile_->exists() ||
-      !option_->blank(PREF_INDEX_OUT) ||
+  // Paused progress and history use the current selection even without cleanup.
+  pieceStorage_->clearFileFilter();
+  pieceStorage_->setupFileFilter();
+  if (!btFileSelection_ || previous.empty() || !saveControlFile_ ||
+      !progressInfoFile_->exists() || !option_->blank(PREF_INDEX_OUT) ||
       (requestGroupMan_ && requestGroupMan_->isSameFileBeingDownloaded(this))) {
     return;
   }
   try {
+    auto& storage = static_cast<DefaultPieceStorage&>(*pieceStorage_);
     btFileSelection_->removeDeselected(previous, storage, *progressInfoFile_);
   }
   catch (RecoverableException& ex) {
@@ -1083,7 +1084,25 @@ void RequestGroup::setForceHaltRequested(bool f, HaltReason haltReason)
   forceHaltRequested_ = f;
 }
 
-void RequestGroup::setPauseRequested(bool f) { pauseRequested_ = f; }
+void RequestGroup::setPauseRequested(bool f)
+{
+  pauseRequested_ = f;
+#ifdef HAVE_SQLITE3
+  if (!f) {
+    invalidateHistoryPause();
+  }
+#endif
+}
+
+#ifdef HAVE_SQLITE3
+void RequestGroup::markHistoryPause()
+{
+  // Bind an asynchronous hook to one actual pause, even across GID reuse.
+  unsigned char id[16];
+  util::generateRandomData(id, sizeof(id));
+  pauseId_ = util::toHex(id, sizeof(id));
+}
+#endif
 
 void RequestGroup::setRestartRequested(bool f) { restartRequested_ = f; }
 

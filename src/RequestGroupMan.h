@@ -160,6 +160,7 @@ public:
   ~RequestGroupMan();
 #ifdef HAVE_SQLITE3
   DownloadHistory* getDownloadHistory() const { return downloadHistory_.get(); }
+  void archivePausedDownload(a2_gid_t gid, const std::string& pauseId);
 #endif
 
   bool downloadFinished();

@@ -10,6 +10,8 @@
 
 ## RPC（沿用现有 secret 鉴权）
 
+- `aria2.archivePausedDownload(gid,pauseId)` → GID。供已成功移动文件的暂停脚本调用。启用历史后，活动任务真正进入暂停、发出暂停事件时生成一次性 `pauseId`，可从 `aria2.tellStatus(gid,["status","pauseId"])` 读取。Linux 暂停脚本通过环境变量 `ARIA2_PAUSE_ID` 接收派发时的标识，须核对首次 RPC 及移动前的标识。恢复、重新暂停、重启、复用 GID 或更改 `out`、`dir`、`index-out` 后，旧标识失效。初始「稍后下载」和普通暂停不会自动写历史。
+- 核心依赖调用方确认移动成功，不检查磁盘落点。仅当暂停状态及标识匹配、历史事务提交成功时才将任务移出队列，不触发完成或删除钩子，不生成内存停止记录。历史列表及详情返回 `status="completed"` 和 `completionReason="movedAfterPause"`，保留原目录、实际完成量及文件选择。对于这类记录，列表与详情还返回字符串 `incompleteManualMove`。值为 `"true"` 表示移动时下载未完成，`"false"` 表示已选内容已下载完成（例如暂停做种）。新记录在归档前保留核心的完成判断，选取部分 BT 文件时不按种子总大小判断。早期已标明暂停移动的记录，若下载量低于已选字节数则也标为未完成。普通完成记录没有这两个字段。历史表通过带空默认值的 `completion_reason` 列兼容扩展，保留原版本号及历史数据。
 - `aria2.getDownloadHistory({limit?:50,cursor?:string,sessionId?:string,query?:string,status?:string,protocol?:string,fromMs?:string,toMs?:string})` → `{items,nextCursor,sessionId}`。最多 200 条，query 最多 1024 UTF-8 字节；query 保留字面子串语义（%、_ 和反斜线不作为通配符，ASCII 忽略大小写）。首次查询可不传 sessionId；分页游标必须携带原查询响应的 sessionId，且只在原查询条件中继续使用。末页 JSON-RPC nextCursor 为 null，XML-RPC 为 ""。from 含、to 不含。按终止 UTC 时间和历史 ID 倒序；不读取全部文件。
 - `aria2.getDownloadHistoryDetailV2(historyId,{sessionId:string,fileOffset?:0,fileLimit?:200})` → 任务摘要 + files + totalFileCount；文件上限 1000。
 - `aria2.removeDownloadHistoryV2([historyId,...],sessionId)` → `{removedCount}`，最多 200 个 ID。
@@ -18,6 +20,12 @@
 sessionId 与当前实例的 `aria2.getSessionInfo` 一致。必须使用展示给用户的历史列表所属 sessionId，而非临时获取新实例的 ID 再执行旧操作。核心在线程内先校验 token 再执行历史查询/删除事务；缺失或不匹配会返回错误，客户端提示重新加载列表，不自动重放旧操作。原实验版未保护的三个 RPC 名称不再注册；新客户端只调用 V2 名称，因此回滚到旧实验核心也不会静默执行无保护删除。
 
 ID、大小、时间以十进制字符串返回，避免 JS 精度损失。默认保留数量的淘汰、删除和清空均级联文件行，不自动缩库。数据库打开/写入失败只影响历史，不改变原下载结果。新建 schema 只允许空库，不接管版本为0但含其他应用对象的数据库。若配置路径无效或库启动时被排他锁占用，先解除故障并重启核心恢复历史记录；期间没有历史记录保证。内部会话 GID 字段与索引采用向后兼容的 v1 增量迁移：已有直接任务继承原 GID，可回滚到按原字段显式读写的旧核心，不删除已有历史、不修改 user_version；旧实验核心写入的未知会话字段为空，按直接任务 GID 尝试识别而不以文件名/InfoHash 猜测。SQLite 使用短 busy timeout、完整事务与默认 rollback journal，无每分片写入、无后台轮询、无新服务。终态同步事务仍可能受实际磁盘 I/O 延迟影响，不承诺在故障挂载上的 I/O 时限。
+
+## 配套暂停脚本
+
+Linux 版由 Docker helper 设置内部环境变量 `ARIA2_PAUSE_LOCK_PREFIX`。worker 在最后一次检查状态前独占 `<前缀><GID>.lock`，在移动、清理和归档结束后释放。核心不等待文件复制，锁被占用时 `aria2.unpause` 和 `aria2.changeOption` 返回错误，`aria2.unpauseAll` 跳过该项。未设置前缀的独立核心沿用原有恢复行为。
+
+历史库提交与会话文件保存相互独立。正常关闭会保存会话。归档成功后若在会话更新前强制终止，重启可能从上次会话恢复已经归档的暂停项，不会撤销文件移动或回滚历史。
 
 ## 回归
 

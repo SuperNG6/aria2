@@ -24,7 +24,8 @@ public:
   DownloadHistory(const DownloadHistory&) = delete;
   DownloadHistory& operator=(const DownloadHistory&) = delete;
 
-  void record(const DownloadResult& result);
+  // True only after committing a new snapshot.
+  bool record(const DownloadResult& result, bool movedAfterPause = false);
   std::unique_ptr<ValueBase> list(const Dict* options, bool jsonRpc);
   std::unique_ptr<ValueBase> detail(const std::string& id, const Dict* options);
   std::unique_ptr<ValueBase> remove(const List& ids);

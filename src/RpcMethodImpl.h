@@ -427,6 +427,15 @@ public:
 };
 
 #ifdef HAVE_SQLITE3
+class ArchivePausedDownloadRpcMethod : public RpcMethod {
+protected:
+  std::unique_ptr<ValueBase> process(const RpcRequest& req,
+                                     DownloadEngine* e) CXX11_OVERRIDE;
+
+public:
+  static const char* getMethodName() { return "aria2.archivePausedDownload"; }
+};
+
 class GetDownloadHistoryRpcMethod : public RpcMethod {
 protected:
   std::unique_ptr<ValueBase> process(const RpcRequest& req,

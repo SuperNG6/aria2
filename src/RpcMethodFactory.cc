@@ -83,6 +83,7 @@ std::vector<std::string> rpcMethodNames = {
     "aria2.purgeDownloadResult",
     "aria2.removeDownloadResult",
 #ifdef HAVE_SQLITE3
+    "aria2.archivePausedDownload",
     "aria2.getDownloadHistory",
     "aria2.getDownloadHistoryDetailV2",
     "aria2.removeDownloadHistoryV2",
@@ -234,6 +235,9 @@ std::unique_ptr<RpcMethod> createMethod(const std::string& methodName)
   }
 
 #ifdef HAVE_SQLITE3
+  if (methodName == ArchivePausedDownloadRpcMethod::getMethodName()) {
+    return make_unique<ArchivePausedDownloadRpcMethod>();
+  }
   if (methodName == GetDownloadHistoryRpcMethod::getMethodName()) {
     return make_unique<GetDownloadHistoryRpcMethod>();
   }
