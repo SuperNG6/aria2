@@ -1793,9 +1793,11 @@ void changeOption(const std::shared_ptr<RequestGroup>& group,
     auto sgl = util::parseIntSegments(grOption->get(PREF_SELECT_FILE));
     sgl.normalize();
 #ifdef ENABLE_BITTORRENT
+    const bool multiFileBt =
+        dctx->hasAttribute(CTX_ATTR_BT) && dctx->getFileEntries().size() > 1;
     std::vector<bool> previous;
-    if (grOption->getAsBool(PREF_BT_REMOVE_UNSELECTED_FILE_IMMEDIATELY) &&
-        dctx->hasAttribute(CTX_ATTR_BT) && dctx->getFileEntries().size() > 1 &&
+    if (multiFileBt &&
+        grOption->getAsBool(PREF_BT_REMOVE_UNSELECTED_FILE_IMMEDIATELY) &&
         sgl.hasNext() &&
         static_cast<size_t>(sgl.peek()) <= dctx->getFileEntries().size()) {
       for (const auto& file : dctx->getFileEntries()) {
@@ -1805,7 +1807,7 @@ void changeOption(const std::shared_ptr<RequestGroup>& group,
 #endif // ENABLE_BITTORRENT
     dctx->setFileFilter(std::move(sgl));
 #ifdef ENABLE_BITTORRENT
-    if (!previous.empty()) {
+    if (multiFileBt) {
       group->onFileSelectionChanged(previous);
     }
 #endif // ENABLE_BITTORRENT

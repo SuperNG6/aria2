@@ -230,18 +230,19 @@ bool RequestGroup::needsControlFile() const
 #ifdef ENABLE_BITTORRENT
 void RequestGroup::onFileSelectionChanged(const std::vector<bool>& previous)
 {
-  if (!btFileSelection_ || !pieceStorage_ || state_ != STATE_WAITING) {
+  if (!pieceStorage_ || state_ != STATE_WAITING) {
     return;
   }
-  auto& storage = static_cast<DefaultPieceStorage&>(*pieceStorage_);
-  storage.clearFileFilter();
-  storage.setupFileFilter();
-  if (!saveControlFile_ || !progressInfoFile_->exists() ||
-      !option_->blank(PREF_INDEX_OUT) ||
+  // Paused progress and history use the current selection even without cleanup.
+  pieceStorage_->clearFileFilter();
+  pieceStorage_->setupFileFilter();
+  if (!btFileSelection_ || previous.empty() || !saveControlFile_ ||
+      !progressInfoFile_->exists() || !option_->blank(PREF_INDEX_OUT) ||
       (requestGroupMan_ && requestGroupMan_->isSameFileBeingDownloaded(this))) {
     return;
   }
   try {
+    auto& storage = static_cast<DefaultPieceStorage&>(*pieceStorage_);
     btFileSelection_->removeDeselected(previous, storage, *progressInfoFile_);
   }
   catch (RecoverableException& ex) {

@@ -301,6 +301,30 @@ class DownloadHistoryTest(base.FileSelectionTest):
         self.assertEqual("false", row["incompleteManualMove"])
         self.assertEqual("false", self.detail(row["id"])["incompleteManualMove"])
 
+    def test_archive_after_paused_reselection_without_cleanup(self):
+        self.seed()
+        self.start_history("--seed-time=10", "--seed-ratio=0", "--select-file=3",
+                           "--bt-remove-unselected-file-immediately=false",
+                           f"--gid={base.GID}", str(self.torrent))
+        self.wait_status(base.GID, lambda s: s.get("seeder") == "true", timeout=30)
+        self.rpc("pause", base.GID)
+        paused = self.wait_status(base.GID, lambda s: s["status"] == "paused")
+        # The first file shares no pieces with the downloaded last file.
+        self.rpc("changeOption", base.GID, {"select-file": "1"})
+        current = self.rpc("tellStatus", base.GID)
+        self.assertEqual("0", current["completedLength"])
+        self.assertEqual(base.FILES["last"], (self.download / "last").read_bytes())
+
+        self.download.rename(self.root / "moved")
+        self.rpc("archivePausedDownload", base.GID, paused["pauseId"])
+        row, = self.rows()["items"]
+        self.assertEqual("true", row["incompleteManualMove"])
+        self.assertEqual("0", row["completedBytes"])
+        self.assertEqual(str(len(base.FILES["first"])), row["selectedBytes"])
+        files = self.detail(row["id"])["files"]
+        self.assertEqual(["true", "false", "false"], [f["selected"] for f in files])
+        self.assertEqual("0", files[0]["completedBytes"])
+
     def test_retention_and_unavailable_store(self):
         self.start_history("--download-history-max-results=2")
         for index in range(4):
@@ -664,6 +688,7 @@ if __name__ == "__main__":
              "test_pause_hook_identity_lock_and_output_changes",
              "test_archive_paused_bt_preserves_selection",
              "test_archive_paused_seeder_is_not_incomplete",
+             "test_archive_after_paused_reselection_without_cleanup",
              "test_retention_and_unavailable_store",
              "test_native_bt_file_selection_history",
              "test_bt_tail_only_history_uses_full_torrent_offsets",
