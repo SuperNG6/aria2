@@ -14,6 +14,8 @@ GitHub Actions 直接启动官方 `debian:13` 容器。无需维护编译用 Doc
 | 手动运行 Release binaries，版本号留空 | 全部 13 个架构 | 无 |
 | 在 master 手动指定新版本或推送匹配的正式标签 | 全部 13 个架构，校验每一个压缩包和依赖表 | 所有任务通过后才创建 GitHub Release |
 
+正式发版前，Codex 按 [AGENTS.md](../AGENTS.md#codex-writes-the-release-notes-before-publishing) 对比上次发布，将面向用户的中文说明随源码提交到 `doc/releases/<完整标签>.md`。工作流在构建前检查对应文件，发布时在正文后附加下载指引和折叠的依赖表。定时检查和版本号留空的构建无需准备说明。
+
 每周检查跟随 Debian 13 的 main、updates 和 security。更新先生成候选构建，维护者通过 Actions 的任务摘要查看相对最新正式版的修订号变化。正式发布时重新解析当批次的环境和依赖并重新测试。定时检查没有发布入口，不写回代码或修改现有标签。
 
 ## 实施计划与验收标准

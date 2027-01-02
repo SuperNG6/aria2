@@ -40,3 +40,10 @@ Verify that tracker requests never silently fall back to direct connections and 
 Use short imperative subjects. History includes subsystem prefixes such as `gnutls:` and scoped messages such as `feat(bt): support tracker-only SOCKS5 proxy`. Keep commits focused.
 
 Target `SuperNG6/aria2` on `master`. Describe the behavior change, link relevant issues, and list build options and test results. Update CLI help and the manual when options change. Reserve `upstream` for syncing official aria2 changes.
+
+## Codex writes the release notes before publishing
+
+1. For a SuperNG6 release, compare the intended commit with the previous published `v*-superng6.*` tag on the same line. Read its notes, relevant merged PRs, implementation changes, CLI help, manual, RPC contracts and test results. Check what each platform actually builds. Do not present an upstream change as shipped without verifying it is included.
+2. Write Simplified Chinese for people running aria2c or integrating its RPC. Open with who benefits and what changes during a download. Group only relevant items under 新功能, 体验优化, 问题修复 or 升级说明. For options, show a minimal copyable example with the real default, scope and restart requirements. Distinguish core defaults from Docker overrides and UI support. For file handling, state what gets kept or removed. For platform differences, name affected builds. Omit old features, raw commits and CI summaries. For dependency-only updates, briefly explain the practical impact without promising unsupported fixes.
+3. Before tagging or dispatching, commit the nonempty Markdown body in `doc/releases/<tag>.md` using the full tag including `v`. Start directly with the summary. Actions supplies the version title, download table, checksums and dependency details. Use absolute links pinned to the release for further instructions. A scheduled or build-only run needs no notes.
+4. After publication, check the tag and source, read back the rendered summary, and verify the 13 archives and SHA256SUMS. Do not assume downstream clients or Docker images have updated.

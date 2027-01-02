@@ -26,6 +26,18 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Check the release notes before building
+        if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.version != '')
+        env:
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}
+        run: |
+          if [[ "$GITHUB_REF_TYPE" != tag ]]; then
+            [[ $VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+-superng6\.[0-9]+$ ]]
+          fi
+          if ! grep -q '[^[:space:]]' "doc/releases/$VERSION.md"; then
+            echo "Missing or empty release notes: doc/releases/$VERSION.md" >&2
+            exit 1
+          fi
       - name: Test release checks
         run: python3 -B .github/test_release.py
       - id: batch
@@ -102,49 +114,15 @@ jobs:
             VERSION=$GITHUB_REF_NAME
             flags=(--verify-tag)
           else
-            [[ $VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+-superng6\.[0-9]+$ ]]
             flags=(--target "$GITHUB_SHA")
             if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION" >/dev/null; then
               echo "Tag already exists: $VERSION"
               exit 1
             fi
           fi
-          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
-          基于 aria2 1.37.0，包含 [Aria2-Pro-Core 的下载增强功能](https://github.com/antman666/Aria2-Pro-Core/tree/0b43796d97b6e9d01ce173646460d475a29a3f55/patch) 和 BT Tracker 专用 SOCKS5 代理。
-
-          ### 构建与校验
-
-          - Linux 版使用 Debian 13 安全更新源维护的静态库。五种架构都在最小容器中验证 DNS、证书校验、HTTPS、SFTP、GZip、SQLite Cookie 和 XML-RPC。
-          - 修正 OpenSSL 3 的版本显示。例如，`aria2c --version` 现在将 `3.5.0j` 正确显示为 `3.5.10`。
-          - 各平台的压缩包都包含 `build-info.json`，可核对构建提交、依赖版本和程序 SHA-256。下方依赖表来自本次发布包。
-
-          ### BT 文件选择
-
-          多文件种子和磁力链接可设置 `bt-remove-unselected-file-immediately=true`。取消勾选后会删除当前任务创建的未完成文件。默认关闭。请保留 `.aria2.parts` 目录供续传、校验和做种使用。
-
-          ### 下载与重试
-
-          - `max-connection-per-server` 支持超过 16 的值。`min-split-size` 和 `piece-length` 的下限降至 1 KiB，默认值仍为 20 MiB 和 1 MiB。
-          - 低速、发送时连接关闭或客户端 TLS 握手失败时可重试，次数受 `max-tries` 限制。每次尝试都遵循原有证书校验设置。
-          - `retry-wait` 大于 0 时，HTTP 408、429、502、503、507、520、521 会延迟重试。可按需开启 `retry-on-400`、`retry-on-403`、`retry-on-406` 或 `retry-on-unknown`。这些开关默认关闭，且仅在 `retry-wait` 大于 0 时生效。
-          - **升级提示**　默认不再自动发送 `Want-Digest`。需要时设置 `http-want-digest=true`。已有的 `no-want-digest-header=true` 优先。
-          - Linux 静态版无需系统提供 OpenSSL 的 `legacy.so`。发布包使用系统内存分配器，源码构建可选 `--with-mimalloc`。
-
-          ### Tracker 代理
-
-          支持 HTTP、HTTPS 和 UDP Tracker。Peer 连接仍然直连。以下为 `aria2.conf` 示例。
-
-          ```ini
-          bt-tracker-proxy=socks5://127.0.0.1:7890
-          bt-tracker-proxy-remote-dns=true
-          bt-tracker-proxy-udp=true
-          ```
-
-          代理默认关闭。启用后代理失败不会自动回退直连。完整配置见压缩包内的 `tracker.txt`。
-
-          NOTES
-          cat "$RUNNER_TEMP/dependencies.md" >> "$RUNNER_TEMP/notes.md"
+          cat "$GITHUB_WORKSPACE/doc/releases/$VERSION.md" > "$RUNNER_TEMP/notes.md"
           cat >> "$RUNNER_TEMP/notes.md" <<'NOTES'
+
 
           ### 二进制下载
 
@@ -156,7 +134,9 @@ jobs:
           | Android 10+ | arm64、armv7、x86_64、x86 | 命令行程序，HTTPS 可用 `--ca-certificate` 指定 CA 文件 |
 
           Windows 和 macOS 版本未经开发者证书签名。下载后可用 `SHA256SUMS` 校验压缩包。
+
           NOTES
+          cat "$RUNNER_TEMP/dependencies.md" >> "$RUNNER_TEMP/notes.md"
           gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" \
             "${flags[@]}" --title "aria2 $VERSION" \
             --notes-file "$RUNNER_TEMP/notes.md" aria2-* SHA256SUMS

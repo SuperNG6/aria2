@@ -142,13 +142,13 @@ def render(infos):
     for platform, arches in PLATFORMS.items():
         tables[platform] = {a: rows(platform, infos[f"{platform}-{a}"]["libraries"])
                             for a in arches}
-    print("### 本版依赖版本\n")
+    print("<details>\n<summary>各平台依赖版本</summary>\n")
     print("| 组件 | Linux | Windows | macOS | Android |")
     print("| --- | --- | --- | --- | --- |")
     for name in tables["linux"]["amd64"]:
         cells = [group_versions(table, name) for table in tables.values()]
         print("|", name, "|", " | ".join(cells), "|")
-    print("\n系统组件的运行时版本随操作系统变化。\n")
+    print("\n系统组件的运行时版本随操作系统变化。\n\n</details>\n")
     print("<details>\n<summary>Linux 五种架构的 Debian 13 构建包完整版本</summary>\n")
     print("| Debian 软件包 | 完整版本（含发行版修订号） |\n| --- | --- |")
     packages = {a: infos[f"linux-{a}"]["packages"] for a in PLATFORMS["linux"]}
