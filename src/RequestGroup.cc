@@ -1083,7 +1083,25 @@ void RequestGroup::setForceHaltRequested(bool f, HaltReason haltReason)
   forceHaltRequested_ = f;
 }
 
-void RequestGroup::setPauseRequested(bool f) { pauseRequested_ = f; }
+void RequestGroup::setPauseRequested(bool f)
+{
+  pauseRequested_ = f;
+#ifdef HAVE_SQLITE3
+  if (!f) {
+    invalidateHistoryPause();
+  }
+#endif
+}
+
+#ifdef HAVE_SQLITE3
+void RequestGroup::markHistoryPause()
+{
+  // Bind an asynchronous hook to one actual pause, even across GID reuse.
+  unsigned char id[16];
+  util::generateRandomData(id, sizeof(id));
+  pauseId_ = util::toHex(id, sizeof(id));
+}
+#endif
 
 void RequestGroup::setRestartRequested(bool f) { restartRequested_ = f; }
 

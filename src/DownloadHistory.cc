@@ -148,7 +148,7 @@ const int64_t MAX_NUMBER = std::numeric_limits<int64_t>::max();
 const char SELECT_TASK[] =
     "SELECT id,gid,name,protocol,status,ended_at_ms,dir,total_bytes,"
     "selected_bytes,completed_bytes,info_hash,error_code,file_count,"
-    "selected_count FROM history_tasks";
+    "selected_count,completion_reason FROM history_tasks";
 
 std::unique_ptr<Dict> taskRow(const Statement& stmt)
 {
@@ -158,6 +158,15 @@ std::unique_ptr<Dict> taskRow(const Statement& stmt)
   auto result = Dict::g();
   for (int i = 0; i < 14; ++i) {
     result->put(keys[i], stmt.text(i));
+  }
+  const auto reason = stmt.text(14);
+  if (reason == "incompleteManualMove" || reason == "movedAfterPause") {
+    result->put("completionReason", "movedAfterPause");
+    // Earlier pause snapshots only stored the move reason. Compare the
+    // selected, not whole-torrent, length for those rows.
+    const bool incomplete =
+        reason == "incompleteManualMove" || stmt.number(9) < stmt.number(8);
+    result->put("incompleteManualMove", incomplete ? "true" : "false");
   }
   return result;
 }
@@ -258,6 +267,7 @@ bool alreadyRecordedReplay(sqlite3* db, const DownloadResult& dr,
   // The empty session_gid fallback also recognizes rows written by the
   // pre-release old core after a rollback to its original v1 schema.
   Statement prior(db, "SELECT id FROM history_tasks WHERE status='completed' "
+                      "AND completion_reason='' "
                       "AND (session_gid=? OR (session_gid='' AND gid=?)) "
                       "AND name=? AND protocol=? AND dir=? AND info_hash=? "
                       "AND total_bytes=? AND selected_bytes=? "
@@ -346,7 +356,8 @@ DownloadHistory::DownloadHistory(const std::string& path, int maxResults)
           "selected_bytes INTEGER NOT NULL,completed_bytes INTEGER NOT NULL,"
           "info_hash TEXT NOT NULL,error_code INTEGER NOT NULL,"
           "file_count INTEGER NOT NULL,selected_count INTEGER NOT NULL,"
-          "session_gid TEXT NOT NULL DEFAULT '');"
+          "session_gid TEXT NOT NULL DEFAULT '',"
+          "completion_reason TEXT NOT NULL DEFAULT '');"
           "CREATE TABLE history_files ("
           "history_id INTEGER NOT NULL REFERENCES history_tasks(id) ON DELETE CASCADE,"
           "file_index INTEGER NOT NULL,path TEXT NOT NULL,total_bytes INTEGER NOT NULL,"
@@ -365,13 +376,13 @@ DownloadHistory::DownloadHistory(const std::string& path, int maxResults)
       // Older readers/writers name their columns explicitly, so the schema
       // version and existing tasks remain usable on rollback.
       bool hasSessionGid = false;
+      bool hasCompletionReason = false;
       {
         Statement columns(db_, "PRAGMA table_info(history_tasks)");
         while (columns.row()) {
-          if (columns.text(1) == "session_gid") {
-            hasSessionGid = true;
-            break;
-          }
+          const auto column = columns.text(1);
+          hasSessionGid |= column == "session_gid";
+          hasCompletionReason |= column == "completion_reason";
         }
       }
       if (!hasSessionGid) {
@@ -385,6 +396,10 @@ DownloadHistory::DownloadHistory(const std::string& path, int maxResults)
         exec(db_, "CREATE INDEX history_session_gid_idx "
                   "ON history_tasks(session_gid,status)");
         txn.commit();
+      }
+      if (!hasCompletionReason) {
+        exec(db_, "ALTER TABLE history_tasks ADD COLUMN "
+                  "completion_reason TEXT NOT NULL DEFAULT ''");
       }
     }
     {
@@ -441,12 +456,14 @@ void DownloadHistory::prune()
   stmt.row();
 }
 
-void DownloadHistory::record(const DownloadResult& dr)
+bool DownloadHistory::record(const DownloadResult& dr, bool movedAfterPause)
 {
+  // Archive under completed without erasing the actual download result.
+  const auto code = movedAfterPause ? error_code::FINISHED : dr.result;
   // Internal metadata parents, normal restart/close and pauses are not history.
-  if (!db_ || !dr.followedBy.empty() || dr.result == error_code::IN_PROGRESS ||
-      (dr.inMemoryDownload && dr.result == error_code::FINISHED)) {
-    return;
+  if (!db_ || !dr.followedBy.empty() || code == error_code::IN_PROGRESS ||
+      (dr.inMemoryDownload && code == error_code::FINISHED)) {
+    return false;
   }
   try {
     const auto timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -467,29 +484,37 @@ void DownloadHistory::record(const DownloadResult& dr)
     }
     Transaction txn(db_);
     const auto origin = sessionGid(dr);
-    if (alreadyRecordedReplay(db_, dr, origin, totalLength, selectedBytes,
+    if (!movedAfterPause &&
+        alreadyRecordedReplay(db_, dr, origin, totalLength, selectedBytes,
                               selectedCount)) {
-      return;
+      return false;
     }
     Statement task(db_, "INSERT INTO history_tasks "
         "(gid,name,protocol,status,ended_at_ms,dir,total_bytes,selected_bytes,"
         "completed_bytes,info_hash,error_code,file_count,selected_count,"
-        "session_gid) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+        "session_gid,completion_reason) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
     task.text(1, dr.gid->toHex());
     task.text(2, name(dr));
     task.text(3, protocol(dr));
-    task.text(4, dr.result == error_code::FINISHED ? "completed" :
-                 dr.result == error_code::REMOVED ? "removed" : "failed");
+    task.text(4, code == error_code::FINISHED  ? "completed"
+                 : code == error_code::REMOVED ? "removed"
+                                               : "failed");
     task.number(5, timestamp);
     task.text(6, dr.dir);
     task.number(7, totalLength);
     task.number(8, selectedBytes);
     task.number(9, dr.completedLength);
     task.text(10, util::toHex(dr.infoHash));
-    task.number(11, dr.result);
+    task.number(11, code);
     task.number(12, dr.fileEntries.size());
     task.number(13, selectedCount);
     task.text(14, origin);
+    const char* reason = "";
+    if (movedAfterPause) {
+      reason = dr.result == error_code::FINISHED ? "movedAfterPause"
+                                                 : "incompleteManualMove";
+    }
+    task.text(15, reason);
     task.row();
     const auto id = sqlite3_last_insert_rowid(db_);
     Statement child(db_, "INSERT INTO history_files VALUES (?,?,?,?,?,?)");
@@ -527,9 +552,11 @@ void DownloadHistory::record(const DownloadResult& dr)
     if (maxResults_ && count_ > maxResults_) {
       count_ = maxResults_;
     }
+    return true;
   }
   catch (const RecoverableException&) {
     warn();
+    return false;
   }
 }
 

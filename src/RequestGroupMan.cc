@@ -242,6 +242,26 @@ size_t RequestGroupMan::changeReservedGroupPosition(a2_gid_t gid, int pos,
   }
 }
 
+#ifdef HAVE_SQLITE3
+void RequestGroupMan::archivePausedDownload(a2_gid_t gid,
+                                            const std::string& pauseId)
+{
+  auto group = reservedGroups_.get(gid);
+  if (!group || !group->isPauseRequested() || pauseId.empty() ||
+      group->getPauseId() != pauseId || !group->isDependencyResolved() ||
+      group->inMemoryDownload()) {
+    throw DL_ABORT_EX("Download is no longer at the requested pause");
+  }
+  auto result = group->createDownloadResult();
+  if (!downloadHistory_ || !downloadHistory_->record(*result, true)) {
+    throw DL_ABORT_EX("Could not archive paused download");
+  }
+  // The hook already moved the files. Don't run completion hooks or record
+  // a second, removed result. This entire operation runs on the engine thread.
+  reservedGroups_.remove(gid);
+}
+#endif
+
 bool RequestGroupMan::removeReservedGroup(a2_gid_t gid)
 {
 #ifdef HAVE_SQLITE3
@@ -469,6 +489,11 @@ public:
           group->setPauseRequested(false);
         }
         else {
+#ifdef HAVE_SQLITE3
+          if (e_->getRequestGroupMan()->getDownloadHistory()) {
+            group->markHistoryPause();
+          }
+#endif
           util::executeHookByOptName(group, e_->getOption(),
                                      PREF_ON_DOWNLOAD_PAUSE);
           notifyDownloadEvent(EVENT_ON_DOWNLOAD_PAUSE, group);

@@ -831,7 +831,9 @@
     "                              See also --bt-tracker option.")
 #define TEXT_DOWNLOAD_HISTORY_DB \
   _(" --download-history-db=PATH   Store terminal download history in a SQLite\n" \
-    "                              database. Empty disables history.")
+    "                              database. Also enables the RPC method\n" \
+    "                              aria2.archivePausedDownload for pause hooks.\n" \
+    "                              Empty disables history.")
 #define TEXT_DOWNLOAD_HISTORY_MAX_RESULTS \
   _(" --download-history-max-results=NUM  Maximum stored history records.\n" \
     "                                     0 keeps all records.")

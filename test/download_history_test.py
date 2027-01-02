@@ -5,10 +5,13 @@ ARIA2C=/path/to/aria2c python3 -B test/download_history_test.py
 import base64
 import hashlib
 import http.server
+import os
 import sqlite3
+import sys
 import threading
 import time
 import unittest
+from unittest.mock import patch
 import urllib.parse
 import xmlrpc.client
 
@@ -171,6 +174,132 @@ class DownloadHistoryTest(base.FileSelectionTest):
         self.assertFalse(any(i["gid"] == paused for i in self.rows()["items"]))
         self.purge_history()
         self.assertEqual("paused", self.rpc("tellStatus", paused)["status"])
+
+    def test_archive_only_current_pause_after_move(self):
+        self.start_history("--max-download-limit=128K")
+        gid = self.add_http("two/file.bin")
+        self.wait_status(gid, lambda s: int(s["completedLength"]) > 0)
+        self.rpc("pause", gid)
+        first = self.wait_status(gid, lambda s: s["status"] == "paused")["pauseId"]
+        self.rpc("unpause", gid)
+        self.wait_status(gid, lambda s: s["status"] == "active")
+        self.rpc("archivePausedDownload", gid, first, error=True)
+        self.rpc("pause", gid)
+        paused = self.wait_status(gid, lambda s: s["status"] == "paused")
+        current = self.rpc("tellStatus", gid, ["pauseId"])["pauseId"]
+        self.assertNotEqual(first, current)
+        self.rpc("archivePausedDownload", gid, first, error=True)
+        self.rpc("archivePausedDownload", gid, "", error=True)
+        self.rpc("archivePausedDownload", gid, error=True)
+        self.assertEqual([], self.rows()["items"])
+
+        moved = self.root / "completed" / "file.bin"
+        moved.parent.mkdir()
+        (self.root / "file.bin").rename(moved)
+        (self.root / "file.bin.aria2").unlink(missing_ok=True)
+        # Losing the history write must not also lose the paused task.
+        with sqlite3.connect(self.db) as db:
+            db.execute("BEGIN IMMEDIATE")
+            self.rpc("archivePausedDownload", gid, current, error=True)
+        self.assertEqual("paused", self.rpc("tellStatus", gid)["status"])
+        self.assertEqual([], self.rows()["items"])
+        self.assertEqual(gid, self.rpc("archivePausedDownload", gid, current))
+        self.rpc("archivePausedDownload", gid, current, error=True)
+        self.rpc("tellStatus", gid, error=True)
+        self.assertEqual([], self.rpc("tellWaiting", 0, 10))
+        self.assertEqual([], self.rpc("tellStopped", 0, 10))
+        self.rpc("saveSession")
+        self.stop(self.proc)
+        self.start_history("--input-file=session")
+        self.rpc("tellStatus", gid, error=True)
+        row, = self.rows()["items"]
+        self.assertEqual([row], self.rows({"status": "completed"})["items"])
+        self.assertEqual("movedAfterPause", row["completionReason"])
+        self.assertEqual("true", row["incompleteManualMove"])
+        self.assertEqual(paused["completedLength"], row["completedBytes"])
+        self.assertLess(int(row["completedBytes"]), int(row["totalBytes"]))
+        detail = self.detail(row["id"])
+        self.assertEqual("movedAfterPause", detail["completionReason"])
+        self.assertEqual("true", detail["incompleteManualMove"])
+        self.assertEqual(paused["files"][0]["completedLength"],
+                         detail["files"][0]["completedBytes"])
+        self.remove_history([row["id"]])
+        self.assertTrue(moved.exists())
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux pause hook")
+    def test_pause_hook_identity_lock_and_output_changes(self):
+        import fcntl
+        prefix = str(self.root / "pause-")
+        hook = self.root / "pause.sh"
+        hook.write_text('#!/bin/sh\nprintf "%s" "$ARIA2_PAUSE_ID" > hook-id\n')
+        hook.chmod(0o700)
+        with patch.dict(os.environ, ARIA2_PAUSE_LOCK_PREFIX=prefix):
+            self.start_history("--max-download-limit=128K",
+                               f"--on-download-pause={hook}")
+        gid = self.add_http("two/file.bin", {"out": "original.bin"})
+        self.wait_status(gid, lambda s: int(s["completedLength"]) > 0)
+        self.rpc("pause", gid)
+        paused = self.wait_status(gid, lambda s: s["status"] == "paused")
+        pause_id = paused["pauseId"]
+        captured = self.root / "hook-id"
+        base.wait_until(lambda: captured.exists() and captured.read_text() == pause_id)
+        other = self.add_http("other.bin", {"pause": "true"})
+        with open(prefix + gid + ".lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.rpc("unpause", gid, error=True)
+            self.rpc("changeOption", gid, {"out": "changed.bin"}, error=True)
+            self.rpc("unpauseAll")
+            self.wait_status(other, lambda s: s["status"] == "complete")
+            self.assertEqual("paused", self.rpc("tellStatus", gid)["status"])
+        self.rpc("changeOption", gid, {"out": "original.bin"})
+        self.assertEqual(pause_id, self.rpc("tellStatus", gid)["pauseId"])
+        self.rpc("changeOption", gid, {"out": "changed.bin"})
+        self.rpc("archivePausedDownload", gid, pause_id, error=True)
+        self.assertNotIn("pauseId", self.rpc("tellStatus", gid))
+        self.assertTrue((self.root / "original.bin").exists())
+        self.assertFalse(any(r["gid"] == gid for r in self.rows()["items"]))
+        self.rpc("changeOption", gid, {"out": "original.bin"})
+        self.rpc("unpause", gid)
+        self.wait_status(gid, lambda s: s["status"] == "active")
+
+    def test_archive_paused_bt_preserves_selection(self):
+        self.seed()
+        self.start_history("--select-file=3", "--max-download-limit=128K",
+                           f"--gid={base.GID}", str(self.torrent))
+        self.wait_status(base.GID, lambda s: int(s["completedLength"]) > 0)
+        self.rpc("pause", base.GID)
+        paused = self.wait_status(base.GID, lambda s: s["status"] == "paused")
+        self.download.rename(self.root / "moved")
+        self.rpc("archivePausedDownload", base.GID, paused["pauseId"])
+        row, = self.rows()["items"]
+        self.assertEqual("bt", row["protocol"])
+        self.assertEqual("movedAfterPause", row["completionReason"])
+        self.assertEqual("true", row["incompleteManualMove"])
+        self.assertEqual(paused["completedLength"], row["completedBytes"])
+        self.assertEqual(str(len(base.FILES["last"])), row["selectedBytes"])
+        files = self.detail(row["id"])["files"]
+        self.assertEqual(["false", "false", "true"], [f["selected"] for f in files])
+        self.assertEqual([f["completedLength"] for f in paused["files"]],
+                         [f["completedBytes"] for f in files])
+
+    def test_archive_paused_seeder_is_not_incomplete(self):
+        self.seed()
+        self.start_history("--seed-time=10", "--seed-ratio=0", "--select-file=3",
+                           f"--gid={base.GID}", str(self.torrent))
+        self.wait_status(base.GID, lambda s: s.get("seeder") == "true", timeout=30)
+        self.rpc("pause", base.GID)
+        paused = self.wait_status(base.GID, lambda s: s["status"] == "paused")
+        self.download.rename(self.root / "moved")
+        self.rpc("archivePausedDownload", base.GID, paused["pauseId"])
+        row, = self.rows({"status": "completed"})["items"]
+        self.assertLess(int(row["selectedBytes"]), int(row["totalBytes"]))
+        # The boundary piece also includes bytes of an unselected file.
+        self.assertEqual(paused["completedLength"], row["completedBytes"])
+        self.assertEqual(row["selectedBytes"],
+                         self.detail(row["id"])["files"][2]["completedBytes"])
+        self.assertEqual("movedAfterPause", row["completionReason"])
+        self.assertEqual("false", row["incompleteManualMove"])
+        self.assertEqual("false", self.detail(row["id"])["incompleteManualMove"])
 
     def test_retention_and_unavailable_store(self):
         self.start_history("--download-history-max-results=2")
@@ -484,8 +613,11 @@ class DownloadHistoryTest(base.FileSelectionTest):
             """)
         self.start_history()
         self.assertEqual("8", self.rows()["items"][0]["id"])
+        self.assertNotIn("completionReason", self.detail("8"))
         self.assertEqual("old.bin", self.detail("8")["files"][0]["path"])
         new = self.wait_for_history(self.add_http("new.bin"))
+        self.assertNotIn("completionReason", new)
+        self.assertNotIn("incompleteManualMove", new)
         self.assertGreater(int(new["id"]), 8)
         self.stop(self.proc)
         with sqlite3.connect(self.db) as conn:
@@ -528,6 +660,10 @@ class DownloadHistoryTest(base.FileSelectionTest):
 if __name__ == "__main__":
     names = ["test_persistence_pagination_search_and_delete",
              "test_pause_remove_failure_and_restart",
+             "test_archive_only_current_pause_after_move",
+             "test_pause_hook_identity_lock_and_output_changes",
+             "test_archive_paused_bt_preserves_selection",
+             "test_archive_paused_seeder_is_not_incomplete",
              "test_retention_and_unavailable_store",
              "test_native_bt_file_selection_history",
              "test_bt_tail_only_history_uses_full_torrent_offsets",

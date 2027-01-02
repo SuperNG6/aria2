@@ -2230,7 +2230,7 @@ bool inSameCidrBlock(const std::string& ip1, const std::string& ip2,
 namespace {
 
 void executeHook(const std::string& command, a2_gid_t gid, size_t numFiles,
-                 const std::string& firstFilename)
+                 const std::string& firstFilename, const char* pauseId)
 {
   const std::string gidStr = GroupId::toHex(gid);
   const std::string numFilesStr = util::uitos(numFiles);
@@ -2240,6 +2240,12 @@ void executeHook(const std::string& command, a2_gid_t gid, size_t numFiles,
   pid_t cpid = fork();
   if (cpid == 0) {
     // child!
+#if defined(__linux__) && defined(HAVE_SQLITE3)
+    // A delayed hook must not obtain a later pause's ID from tellStatus.
+    if (pauseId && setenv("ARIA2_PAUSE_ID", pauseId, 1) != 0) {
+      _exit(EXIT_FAILURE);
+    }
+#endif
     execlp(command.c_str(), command.c_str(), gidStr.c_str(),
            numFilesStr.c_str(), firstFilename.c_str(),
            reinterpret_cast<char*>(0));
@@ -2333,7 +2339,13 @@ void executeHookByOptName(const RequestGroup* group, const Option* option,
       }
       numFiles = dctx->countRequestedFileEntry();
     }
-    executeHook(cmd, group->getGID(), numFiles, firstFilename);
+    const char* pauseId = nullptr;
+#if defined(__linux__) && defined(HAVE_SQLITE3)
+    if (pref == PREF_ON_DOWNLOAD_PAUSE && !group->getPauseId().empty()) {
+      pauseId = group->getPauseId().c_str();
+    }
+#endif
+    executeHook(cmd, group->getGID(), numFiles, firstFilename, pauseId);
   }
 }
 

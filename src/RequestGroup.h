@@ -96,6 +96,7 @@ private:
   std::shared_ptr<GroupId> gid_;
 #ifdef HAVE_SQLITE3
   bool historySessionRestore_ = false;
+  std::string pauseId_;
 #endif // HAVE_SQLITE3
 
   std::shared_ptr<Option> option_;
@@ -473,6 +474,9 @@ public:
 
 #ifdef HAVE_SQLITE3
   void markHistorySessionRestore() { historySessionRestore_ = true; }
+  void markHistoryPause();
+  void invalidateHistoryPause() { pauseId_.clear(); }
+  const std::string& getPauseId() const { return pauseId_; }
 #endif // HAVE_SQLITE3
 
   template <typename InputIterator>

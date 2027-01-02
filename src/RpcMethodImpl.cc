@@ -37,6 +37,13 @@
 #include <cassert>
 #include <algorithm>
 #include <sstream>
+#ifdef __linux__
+#  include <cerrno>
+#  include <cstdlib>
+#  include <fcntl.h>
+#  include <sys/file.h>
+#  include <unistd.h>
+#endif
 
 #include "Logger.h"
 #include "LogFactory.h"
@@ -504,6 +511,29 @@ ForcePauseAllRpcMethod::process(const RpcRequest& req, DownloadEngine* e)
   return pauseAllDownloads(req, e, true);
 }
 
+namespace {
+// Only the paired Linux helper opts in. It takes the exclusive lock BEFORE
+// checking tellStatus and holds it through mv and cleanup. The engine handles
+// RPCs serially, so a later hook will see the result of this RPC.
+bool pauseMoveBusy(const RequestGroup& group)
+{
+#ifdef __linux__
+  const char* prefix = std::getenv("ARIA2_PAUSE_LOCK_PREFIX");
+  if (prefix && *prefix && group.isPauseRequested()) {
+    auto path = prefix + GroupId::toHex(group.getGID()) + ".lock";
+    int fd = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+    if (fd == -1) {
+      return errno != ENOENT;
+    }
+    bool busy = flock(fd, LOCK_SH | LOCK_NB) != 0;
+    close(fd);
+    return busy;
+  }
+#endif
+  return false;
+}
+} // namespace
+
 std::unique_ptr<ValueBase> UnpauseRpcMethod::process(const RpcRequest& req,
                                                      DownloadEngine* e)
 {
@@ -515,6 +545,9 @@ std::unique_ptr<ValueBase> UnpauseRpcMethod::process(const RpcRequest& req,
       !group->isPauseRequested()) {
     throw DL_ABORT_EX(
         fmt("GID#%s cannot be unpaused now", GroupId::toHex(gid).c_str()));
+  }
+  if (pauseMoveBusy(*group)) {
+    throw DL_ABORT_EX("Cannot resume while paused files are being moved.");
   }
   else {
     group->setPauseRequested(false);
@@ -528,7 +561,9 @@ std::unique_ptr<ValueBase> UnpauseAllRpcMethod::process(const RpcRequest& req,
 {
   auto& groups = e->getRequestGroupMan()->getReservedGroups();
   for (auto& group : groups) {
-    group->setPauseRequested(false);
+    if (!pauseMoveBusy(*group)) {
+      group->setPauseRequested(false);
+    }
   }
   e->getRequestGroupMan()->requestQueueCheck();
   return createOKResponse();
@@ -1032,6 +1067,12 @@ std::unique_ptr<ValueBase> TellStatusRpcMethod::process(const RpcRequest& req,
         }
       }
     }
+#ifdef HAVE_SQLITE3
+    if (requested_key(keys, "pauseId") && group->isPauseRequested() &&
+        !group->getPauseId().empty()) {
+      entryDict->put("pauseId", group->getPauseId());
+    }
+#endif
     gatherProgress(entryDict.get(), group, e, keys);
   }
   return std::move(entryDict);
@@ -1208,6 +1249,10 @@ std::unique_ptr<ValueBase> ChangeOptionRpcMethod::process(const RpcRequest& req,
     }
     else {
       gatherChangeableOptionForReserved(&option, optsParam);
+      if (pauseMoveBusy(*group)) {
+        throw DL_ABORT_EX(
+            "Cannot change options while paused files are being moved.");
+      }
       prepareFileSelection(*group, option, e);
     }
     changeOption(group, option, e);
@@ -1250,6 +1295,16 @@ void requireHistorySession(const String* supplied, const std::string& current)
   }
 }
 } // namespace
+
+std::unique_ptr<ValueBase>
+ArchivePausedDownloadRpcMethod::process(const RpcRequest& req,
+                                        DownloadEngine* e)
+{
+  auto gid = str2Gid(checkRequiredParam<String>(req, 0));
+  const auto& pauseId = checkRequiredParam<String>(req, 1)->s();
+  e->getRequestGroupMan()->archivePausedDownload(gid, pauseId);
+  return createGIDResponse(gid);
+}
 
 std::unique_ptr<ValueBase> GetDownloadHistoryRpcMethod::process(
     const RpcRequest& req, DownloadEngine* e)
@@ -1714,6 +1769,18 @@ void changeOption(const std::shared_ptr<RequestGroup>& group,
 {
   const std::shared_ptr<DownloadContext>& dctx = group->getDownloadContext();
   const std::shared_ptr<Option>& grOption = group->getOption();
+#ifdef HAVE_SQLITE3
+  // Hook arguments refer to the old paths. A renamed task must not be
+  // archived under the new name by a worker still holding those arguments.
+  if (!group->getPauseId().empty()) {
+    for (auto key : {PREF_DIR, PREF_OUT, PREF_INDEX_OUT}) {
+      if (option.defined(key) && option.get(key) != grOption->get(key)) {
+        group->invalidateHistoryPause();
+        break;
+      }
+    }
+  }
+#endif
   grOption->merge(option);
   if (option.defined(PREF_CHECKSUM)) {
     const std::string& checksum = grOption->get(PREF_CHECKSUM);
